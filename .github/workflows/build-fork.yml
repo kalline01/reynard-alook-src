@@ -8,6 +8,20 @@ name: Build IPA (manual)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner label (xcode-27 = default; choose macos-26 only if xcode-27 keeps getting "not acquired by Runner")'
+        required: false
+        default: 'xcode-27'
+        type: choice
+        options:
+          - xcode-27
+          - macos-26
+      xcode_version:
+        description: 'Xcode version (xcode-27 -> 27.2; macos-26 -> 26.6)'
+        required: false
+        default: '27.2'
+        type: string
 
 permissions:
   contents: read
@@ -23,6 +37,8 @@ jobs:
     with:
       checkout_ref: ${{ github.sha }}
       variant: standard
+      runner: ${{ inputs.runner }}
+      xcode_version: ${{ inputs.xcode_version }}
 
   gecko-2:
     name: Build Gecko (2/3)
@@ -33,6 +49,8 @@ jobs:
       checkout_ref: ${{ github.sha }}
       variant: standard
       checkpoint: ${{ needs.gecko-1.outputs.checkpoint }}
+      runner: ${{ inputs.runner }}
+      xcode_version: ${{ inputs.xcode_version }}
 
   gecko-3:
     name: Build Gecko (3/3)
@@ -44,13 +62,20 @@ jobs:
       variant: standard
       checkpoint: ${{ needs.gecko-2.outputs.checkpoint }}
       final: true
+      runner: ${{ inputs.runner }}
+      xcode_version: ${{ inputs.xcode_version }}
 
   app:
     name: Package Reynard.ipa and Reynard-TrollStore.tipa
     needs: [gecko-1, gecko-2, gecko-3]
-    if: ${{ !cancelled() && !failure() }}
+    # 只有 1/2/3 中某一段 success 才打包；任何一段被 cancelled 都不会再白跑 app 任务
+    if: >-
+      ${{ !cancelled() && !failure() &&
+        (needs.gecko-1.result == 'success' || needs.gecko-2.result == 'success' || needs.gecko-3.result == 'success') }}
     uses: ./.github/workflows/build-app.yml
     with:
       checkout_ref: ${{ github.sha }}
       nightly: false
       variant: standard
+      runner: ${{ inputs.runner }}
+      xcode_version: ${{ inputs.xcode_version }}

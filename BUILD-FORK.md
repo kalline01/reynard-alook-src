@@ -50,6 +50,10 @@ git push -u origin main
 - **第 1/2/3 段里某段检查点缓存失败**（提示找不到 cache）：Actions 的 cache 总量 10 GB，被别的缓存挤掉时会出现。重新点一次 Run workflow 即可从头编（第一次基本一次过；后续改代码重编也会很快命中）。
 - **`Check out Gecko release` 报 Missing submodule engine/firefox**：就是上面那行 `git update-index --add --cacheinfo 160000,240969af5975604545e2a230c17bcb3868808f45,engine/firefox` 没执行，补执行后 commit + push 再跑。
 - **`Apply Gecko patches` 失败**：说明 `engine/release.txt` 的 Firefox 版本或某补丁和上游有冲突，看该步日志里报的补丁文件名，交给维护者改 `patches/` 下对应补丁。
+- **`Build Gecko (1/3)` 显示灰色感叹号、点开只看得到 `The job was not acquired by Runner of type hosted even after multiple attempts` + `Internal server error. Correlation ID: ...`**：这是 GitHub 平台侧的托管机分配失败，不是代码或工作流问题（任务一步都没跑，所以没有日志）。处理：直接点运行页右上 **Re-run jobs / Re-run all jobs**；若 `xcode-27` 反复分配失败，在 Run workflow 时把 `runner` 选 **macos-26**、`xcode_version` 填 **26.6**（macos-26 是正式镜像、容量足，自带 Xcode 26.6；该镜像上编译出的包功能一致，只是 Xcode 版本低一档）。
+- **不要手动取消正在跑的 `Build Gecko (x/3)` 任务**：哪怕某一步十几分钟没有任何新输出（`Check out Gecko release` 拉 Firefox 源码、`Compile Gecko` 编译阶段都可能很久不出声），也等它自己跑完或超时。手动点 Cancel 会让整次运行直接失败，**并且不会产出任何 ipa**。如果确实要中止，请在运行页点 "Cancel workflow"，然后重新 Run workflow 从头来。
+- **只上传/查看 app 任务（`Package Reynard.ipa ...`）的日志没用**：真正的编译在 `Build Gecko (1/3)` 这个 job 里。它失败或被取消时，请打开该 job 页面 → 右上齿轮 → **Download log archive**，把那个 zip 发出来，里面才有失败原因。
+- **app 任务报 `Failed to restore cache entry ... gecko-dist-...`**：说明 Gecko 还没编完/没成功，dist 缓存不存在，这是上游症状不是原因，回到上面看 `Build Gecko (1/3)` 的状态。
 
 ## 五、改代码后重编
 
