@@ -10,17 +10,17 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Runner label (xcode-27 = default; choose macos-26 only if xcode-27 keeps getting "not acquired by Runner")'
+        description: 'Runner label (macos-26 = stable/GA, default; xcode-27 = newer Xcode image but GitHub often fails to allocate it)'
         required: false
-        default: 'xcode-27'
+        default: 'macos-26'
         type: choice
         options:
-          - xcode-27
           - macos-26
+          - xcode-27
       xcode_version:
-        description: 'Xcode version (xcode-27 -> 27.2; macos-26 -> 26.6)'
+        description: 'Xcode version (macos-26 -> 26.6; xcode-27 -> 27.2)'
         required: false
-        default: '27.2'
+        default: '26.6'
         type: string
 
 permissions:
