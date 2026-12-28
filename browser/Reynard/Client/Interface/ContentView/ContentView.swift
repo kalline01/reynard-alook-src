@@ -248,7 +248,10 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
             return false
         }
 
-        let velocity = gestureRecognizer.velocity(in: self)
+        guard let panGesture = gestureRecognizer as? UIPanGestureRecognizer else {
+            return false
+        }
+        let velocity = panGesture.velocity(in: self)
         guard velocity.x > 0, velocity.x > abs(velocity.y) * 1.5 else {
             return false
         }

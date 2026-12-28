@@ -77,6 +77,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/gecko-dist.tar
           key: gecko-dist-${{ github.run_id }}-${{ inputs.variant }}
+          # 本次 run 没编 Gecko（skip_gecko 或只重跑 app）时，回退复用最近一次产出的 dist 缓存
+          restore-keys: |
+            gecko-dist-
           fail-on-cache-miss: true
 
       - name: Extract Gecko dist
