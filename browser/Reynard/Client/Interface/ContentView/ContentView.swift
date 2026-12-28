@@ -243,6 +243,12 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
             return false
         }
 
+        // Dragging a text selection (long-press selection / range adjustment
+        // handles) must never start the back navigation transition.
+        if webContentView.hasActiveTextInteraction {
+            return false
+        }
+
         let location = gestureRecognizer.location(in: self)
         // Leave the screen edge to the system edge-swipe transition.
         guard location.x > UX.anywhereBackEdgeExclusion else {

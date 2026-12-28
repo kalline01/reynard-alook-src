@@ -56,6 +56,10 @@ final class WebContentView: UIView, UIScrollViewDelegate {
         get { return webView.keyCommandDelegate }
         set { webView.keyCommandDelegate = newValue }
     }
+
+    var hasActiveTextInteraction: Bool {
+        webView.hasActiveTextInteraction
+    }
     
     override init(frame: CGRect) {
         super.init(frame: frame)
