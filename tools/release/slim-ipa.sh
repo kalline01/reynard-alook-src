@@ -23,6 +23,12 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 ROOT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 WORK_DIR="$ROOT_DIR/dist/slim"
 
+# 输出路径转成绝对路径：后面会 cd 进 $WORK_DIR 再 zip
+case "$OUTPUT" in
+	/*) ;;
+	*) OUTPUT="$(pwd)/$OUTPUT" ;;
+esac
+
 rm -rf "$WORK_DIR" "$OUTPUT"
 mkdir -p "$WORK_DIR"
 unzip -q "$INPUT" -d "$WORK_DIR"
