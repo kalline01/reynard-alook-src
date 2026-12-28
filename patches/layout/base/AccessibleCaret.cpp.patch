@@ -1,5 +1,5 @@
 diff --git a/layout/base/AccessibleCaret.cpp b/layout/base/AccessibleCaret.cpp
-index ad10aebbf16cccec7701b9673f90e5c329d5a731..5396df79626f004156d8078e60a3af6a58d1660d 100644
+index ad10aebbf16cccec7701b9673f90e5c329d5a731..d4939d63f60645c34f6eb37a17949937a632fdb5 100644
 --- a/layout/base/AccessibleCaret.cpp
 +++ b/layout/base/AccessibleCaret.cpp
 @@ -38,6 +38,7 @@ NS_IMPL_ISUPPORTS(AccessibleCaret::DummyTouchListener, nsIDOMEventListener)
@@ -28,7 +28,7 @@ index ad10aebbf16cccec7701b9673f90e5c329d5a731..5396df79626f004156d8078e60a3af6a
  /* static */
  nsAutoString AccessibleCaret::AppearanceString(Appearance aAppearance) {
    nsAutoString string;
-@@ -175,6 +187,28 @@ bool AccessibleCaret::Contains(const nsPoint& aPoint,
+@@ -175,6 +187,39 @@ bool AccessibleCaret::Contains(const nsPoint& aPoint,
    return textOverlayRect.Contains(aPoint) || caretImageRect.Contains(aPoint);
  }
  
@@ -37,21 +37,32 @@ index ad10aebbf16cccec7701b9673f90e5c329d5a731..5396df79626f004156d8078e60a3af6a
 +    return 1e30;
 +  }
 +
-+  nsRect caretImageRect =
-+      nsLayoutUtils::GetRectRelativeToFrame(CaretImageElement(), RootFrame());
-+  double dx = 0.0;
-+  double dy = 0.0;
-+  if (aPoint.x < caretImageRect.x) {
-+    dx = double(caretImageRect.x - aPoint.x);
-+  } else if (aPoint.x > caretImageRect.XMost()) {
-+    dx = double(aPoint.x - caretImageRect.XMost());
++  // Distance to the whole caret (knob image or stem overlay), whichever is
++  // closer, so presses near the stem are accepted too.
++  const nsRect rects[] = {
++      nsLayoutUtils::GetRectRelativeToFrame(CaretImageElement(), RootFrame()),
++      nsLayoutUtils::GetRectRelativeToFrame(TextOverlayElement(), RootFrame()),
++  };
++  double best = 1e30;
++  for (const nsRect& rect : rects) {
++    double dx = 0.0;
++    double dy = 0.0;
++    if (aPoint.x < rect.x) {
++      dx = double(rect.x - aPoint.x);
++    } else if (aPoint.x > rect.XMost()) {
++      dx = double(aPoint.x - rect.XMost());
++    }
++    if (aPoint.y < rect.y) {
++      dy = double(rect.y - aPoint.y);
++    } else if (aPoint.y > rect.YMost()) {
++      dy = double(aPoint.y - rect.YMost());
++    }
++    const double distanceSq = dx * dx + dy * dy;
++    if (distanceSq < best) {
++      best = distanceSq;
++    }
 +  }
-+  if (aPoint.y < caretImageRect.y) {
-+    dy = double(caretImageRect.y - aPoint.y);
-+  } else if (aPoint.y > caretImageRect.YMost()) {
-+    dy = double(aPoint.y - caretImageRect.YMost());
-+  }
-+  return dx * dx + dy * dy;
++  return best;
 +}
 +
  void AccessibleCaret::EnsureApzAware() {

@@ -1,5 +1,5 @@
 diff --git a/layout/base/AccessibleCaretManager.cpp b/layout/base/AccessibleCaretManager.cpp
-index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..bc9a7295e7130aa22eb32aa1ea2f7a3d8903b016 100644
+index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..b19d68062cf998b9689a20dd6880cc57e19534e8 100644
 --- a/layout/base/AccessibleCaretManager.cpp
 +++ b/layout/base/AccessibleCaretManager.cpp
 @@ -259,6 +259,9 @@ void AccessibleCaretManager::UpdateCaretsForCursorMode(
@@ -54,8 +54,19 @@ index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..bc9a7295e7130aa22eb32aa1ea2f7a3d
    }
  
    if (!aHints.contains(UpdateCaretsHint::DispatchNoEvent) && !mActiveCaret) {
-@@ -564,6 +570,29 @@ nsresult AccessibleCaretManager::PressCaret(const nsPoint& aPoint,
-   } else if (mCarets.GetSecond()->Contains(aPoint, TouchArea::CaretImage)) {
+@@ -558,12 +564,38 @@ nsresult AccessibleCaretManager::PressCaret(const nsPoint& aPoint,
+   MOZ_ASSERT(aEventClass == eMouseEventClass || aEventClass == eTouchEventClass,
+              "Unexpected event class!");
+ 
+-  if (mCarets.GetFirst()->Contains(aPoint, TouchArea::CaretImage)) {
++  // Accept a press anywhere on the caret element -- both the knob image and
++  // the vertical stem (the whole finger-sized handle, like iOS/Alook) -- not
++  // just the small knob circle.
++  if (mCarets.GetFirst()->Contains(aPoint, TouchArea::Full)) {
+     mActiveCaret = mCarets.GetFirst();
+     SetSelectionDirection(eDirPrevious);
+-  } else if (mCarets.GetSecond()->Contains(aPoint, TouchArea::CaretImage)) {
++  } else if (mCarets.GetSecond()->Contains(aPoint, TouchArea::Full)) {
      mActiveCaret = mCarets.GetSecond();
      SetSelectionDirection(eDirNext);
 +  } else {
