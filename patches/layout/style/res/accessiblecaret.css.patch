@@ -1,5 +1,5 @@
 diff --git a/layout/style/res/accessiblecaret.css b/layout/style/res/accessiblecaret.css
-index 5ffab8c4e9e1..f56958afdee0 100644
+index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..e2fc657375f9c51f5f385fc964c8dd81dd62a0af 100644
 --- a/layout/style/res/accessiblecaret.css
 +++ b/layout/style/res/accessiblecaret.css
 @@ -5,9 +5,13 @@
@@ -17,7 +17,7 @@ index 5ffab8c4e9e1..f56958afdee0 100644
  }
  
  :host(.none) {
-@@ -18,79 +22,63 @@
+@@ -18,79 +22,67 @@
    visibility: hidden;
  }
  
@@ -79,10 +79,14 @@ index 5ffab8c4e9e1..f56958afdee0 100644
 -  background-position: center top;
 -  background-size: 100%;
 +  position: absolute;
-+  left: 50%;
++  /* AccessibleCaret::Contains() hit-tests the frame's layout rect and ignores
++   * CSS transforms, so center the hit box on the caret point with layout
++   * offsets instead of transform: translateX(-50%) (which left the hit box
++   * entirely to the right of the caret, making the left/start caret's knob
++   * impossible to grab from its visual center or from the left side). */
++  left: calc(50% - 14px);
 +  width: var(--accessiblecaret-hit-target-size) !important;
 +  height: var(--accessiblecaret-hit-target-size) !important;
-+  transform: translateX(-50%);
 +  background-image: radial-gradient(
 +    circle,
 +    var(--accessiblecaret-color) 0 62%,

@@ -20,3 +20,13 @@ public enum SelectionActionCommand {
     public static let copy = "org.mozilla.geckoview.COPY"
     public static let selectAll = "org.mozilla.geckoview.SELECT_ALL"
 }
+
+/// State of a non-editable page selection reported by Gecko while the
+/// AccessibleCaret selection handles are on screen.
+public struct PageSelectionState {
+    /// Selection bounding rect in widget device pixels (same space as
+    /// `SelectionActionRequest.clientRect`).
+    public let clientRect: CGRect?
+    /// True while a non-editable page selection/caret is active.
+    public let active: Bool
+}

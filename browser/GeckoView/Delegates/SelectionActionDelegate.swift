@@ -29,6 +29,7 @@ public extension SelectionActionDelegate {
 private enum SelectionActionEvent: String, CaseIterable {
     case show = "GeckoView:ShowSelectionAction"
     case hide = "GeckoView:HideSelectionAction"
+    case pageSelectionState = "GeckoView:PageSelectionState"
 }
 
 // MARK: - Selection Action Handler
@@ -54,6 +55,15 @@ func newSelectionActionHandler(_ session: GeckoSession) -> GeckoSessionHandler {
             
         case .hide:
             delegate?.onHideSelectionAction(session: session)
+            
+        case .pageSelectionState:
+            if let state = parsePageSelectionState(message), state.active {
+                session.pageSelectionState = state
+                GeckoTextSelectionSync.showPageSelectionState(active: true, rect: state.clientRect)
+            } else {
+                session.pageSelectionState = nil
+                GeckoTextSelectionSync.showPageSelectionState(active: false, rect: nil)
+            }
         }
         
         return nil

@@ -232,6 +232,44 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    private static let pageSelectionTouchSlop: CGFloat = 28
+
+    private func isTouchingActivePageSelection(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let session,
+              let engineView = session.engineView,
+              engineView.isDescendant(of: self),
+              let state = session.pageSelectionState else {
+            return false
+        }
+
+        guard let clientRect = state.clientRect else {
+            return true
+        }
+
+        let scale = engineView.window?.screen.scale ?? UIScreen.main.scale
+        guard scale > 0 else {
+            return true
+        }
+        let rectInEngineView = CGRect(
+            x: clientRect.origin.x / scale,
+            y: clientRect.origin.y / scale,
+            width: clientRect.size.width / scale,
+            height: clientRect.size.height / scale
+        )
+        let rectInSelf = engineView.convert(rectInEngineView, to: self)
+        var startPoint = recognizer.location(in: self)
+        if let pan = recognizer as? UIPanGestureRecognizer {
+            let translation = pan.translation(in: self)
+            startPoint.x -= translation.x
+            startPoint.y -= translation.y
+        }
+        let guardZone = rectInSelf.insetBy(
+            dx: -Self.pageSelectionTouchSlop,
+            dy: -Self.pageSelectionTouchSlop
+        )
+        return guardZone.contains(startPoint)
+    }
+
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === anywhereBackGesture else {
             return super.gestureRecognizerShouldBegin(gestureRecognizer)
@@ -246,6 +284,14 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
         // Dragging a text selection (long-press selection / range adjustment
         // handles) must never start the back navigation transition.
         if webContentView.hasActiveTextInteraction {
+            return false
+        }
+
+        // Non-editable page text selections use Gecko's own AccessibleCaret
+        // handles, which are invisible to the UIKit text interaction queries
+        // above. Stay out of the way while the touch starts on the selection
+        // or its handles.
+        if isTouchingActivePageSelection(gestureRecognizer) {
             return false
         }
 

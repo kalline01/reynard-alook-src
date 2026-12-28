@@ -331,7 +331,26 @@ final class GeckoTextSelectionSync {
         guard let label = hudLabel else { return }
         let line1 = "mvL \(moveLeftCount) mvR \(moveRightCount) set \(setSelectionCount) geo \(geometryCount)"
         let line2 = "sync \(syncCount) stale \(staleCount) | \(lastStatus)"
-        label.text = " \(line1)\n \(line2) "
+        presentHUD(" \(line1)\n \(line2) ", on: label)
+    }
+
+    /// Diagnostic overlay for the page selection state reported by Gecko
+    /// (`GeckoView:PageSelectionState`). `rect` is in widget device pixels.
+    static func showPageSelectionState(active: Bool, rect: CGRect?) {
+        guard let label = hudLabel else { return }
+        var text = " sel 0 "
+        if active {
+            if let rect {
+                text = " sel 1 @\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height)) "
+            } else {
+                text = " sel 1 @- "
+            }
+        }
+        presentHUD(text, on: label)
+    }
+
+    private static func presentHUD(_ text: String, on label: UILabel) {
+        label.text = text
         label.isHidden = false
         label.superview?.bringSubviewToFront(label)
         hudHideWorkItem?.cancel()

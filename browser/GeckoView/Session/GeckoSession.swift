@@ -143,6 +143,10 @@ public class GeckoSession {
         set { selectionActionHandler.setDelegate(newValue) }
     }
     
+    /// Latest non-editable page selection/caret state reported by Gecko
+    /// (`GeckoView:PageSelectionState`); `nil` when no page selection is active.
+    public var pageSelectionState: PageSelectionState?
+    
     lazy var mediaSessionHandler = newMediaSessionHandler(self)
     public var mediaSessionDelegate: MediaSessionDelegate? {
         get { mediaSessionHandler.delegate(as: MediaSessionDelegate.self) }

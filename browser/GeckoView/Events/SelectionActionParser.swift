@@ -25,6 +25,16 @@ func parseSelectionActionRequest(_ message: [String: Any?]?) -> SelectionActionR
     )
 }
 
+func parsePageSelectionState(_ message: [String: Any?]?) -> PageSelectionState? {
+    guard let message else {
+        return nil
+    }
+    return PageSelectionState(
+        clientRect: parseClientRect(message["clientRect"] ?? nil),
+        active: message["active"] as? Bool ?? false
+    )
+}
+
 private func parseClientRect(_ value: Any?) -> CGRect? {
     guard let rect = value as? [String: Any] else {
         return nil
