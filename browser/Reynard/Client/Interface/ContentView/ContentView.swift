@@ -24,7 +24,6 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
         static let focusedInputBottomClearance: CGFloat = 12
         static let focusedInputOffsetThreshold: CGFloat = 0.5
         static let anywhereBackEdgeExclusion: CGFloat = 24
-        static let anywhereBackProgressFactor: CGFloat = 0.32
         static let anywhereBackDistanceThreshold: CGFloat = 84
         static let anywhereBackDistanceFraction: CGFloat = 0.22
         static let anywhereBackVelocityThreshold: CGFloat = 700
@@ -197,35 +196,40 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func handleAnywhereBackPan(_ recognizer: UIPanGestureRecognizer) {
         let translation = recognizer.translation(in: self)
+        let velocity = recognizer.velocity(in: self)
         switch recognizer.state {
         case .began:
-            isAnywhereBackTracking = true
+            // Drive the native interactive pop transition (card/parallax
+            // animation with the previous page snapshot) just like the screen
+            // edge swipe does.
+            isAnywhereBackTracking = navigationGestureController.beginAnywhereBackSwipe()
             updatePullToRefreshAvailability()
         case .changed:
             guard isAnywhereBackTracking else {
                 return
             }
-            let offset = min(max(translation.x, 0), bounds.width)
-            webContentView.transform = CGAffineTransform(
-                translationX: offset * UX.anywhereBackProgressFactor,
-                y: 0
+            navigationGestureController.updateAnywhereBackSwipe(
+                translation: translation,
+                velocity: velocity
             )
         case .ended, .cancelled, .failed:
             guard isAnywhereBackTracking else {
                 return
             }
             isAnywhereBackTracking = false
-            let velocity = recognizer.velocity(in: self)
             let distanceThreshold = max(UX.anywhereBackDistanceThreshold, bounds.width * UX.anywhereBackDistanceFraction)
             let shouldNavigate = recognizer.state == .ended
             && translation.x > abs(translation.y)
             && (translation.x > distanceThreshold || velocity.x > UX.anywhereBackVelocityThreshold)
-            webContentView.transform = .identity
-            updatePullToRefreshAvailability()
             if shouldNavigate {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                navigate(in: .back)
             }
+            navigationGestureController.endAnywhereBackSwipe(
+                translation: translation,
+                velocity: velocity,
+                cancelled: !shouldNavigate
+            )
+            updatePullToRefreshAvailability()
         default:
             break
         }

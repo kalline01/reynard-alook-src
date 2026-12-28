@@ -1,5 +1,4 @@
 diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
-index e8f05ad59f6f..21e533331eb4 100644
 --- a/widget/uikit/TextInputHandler.mm
 +++ b/widget/uikit/TextInputHandler.mm
 @@ -2,16 +2,23 @@
@@ -834,7 +833,7 @@ index e8f05ad59f6f..21e533331eb4 100644
  }
  
  bool TextInputHandler::HandleCommand(Command aCommand) {
-@@ -100,32 +842,169 @@
+@@ -100,32 +842,241 @@
      return false;
    }
  
@@ -884,101 +883,173 @@ index e8f05ad59f6f..21e533331eb4 100644
 +    case Command::MoveDown:
 +    case Command::SelectDown:
 +    case Command::BeginLine:
-+    case Command::EndLine:
 +    case Command::SelectBeginLine:
-+    case Command::SelectEndLine: {
++    case Command::EndLine:
++    case Command::SelectEndLine:
++    case Command::BeginParagraph:
++    case Command::SelectBeginParagraph:
++    case Command::EndParagraph:
++    case Command::SelectEndParagraph:
++    case Command::MoveTop:
++    case Command::SelectTop:
++    case Command::MoveBottom:
++    case Command::SelectBottom: {
 +      // UIKit issues these commands without a key event when the space bar
-+      // trackpad is dragged. Replay them as arrow key events so that Gecko
-+      // moves the caret in the focused editor.
-+      constexpr uint32_t kVKLeft = 0x25;
-+      constexpr uint32_t kVKUp = 0x26;
-+      constexpr uint32_t kVKRight = 0x27;
-+      constexpr uint32_t kVKDown = 0x28;
-+      constexpr uint32_t kVKHome = 0x24;
-+      constexpr uint32_t kVKEnd = 0x23;
-+      uint32_t keyCode = 0;
-+      KeyNameIndex keyName = KEY_NAME_INDEX_ArrowLeft;
-+      Modifiers extraModifiers = MODIFIER_NONE;
++      // trackpad is dragged. Move the caret through the native text input
++      // protocol so that Gecko's selection and UIKit's caret/selection UI stay
++      // in sync (emulated arrow key events only moved Gecko's caret).
++      NSRange selection = NSMakeRange(NSNotFound, 0);
++      if (!SelectedRange(selection) || selection.location == NSNotFound) {
++        return false;
++      }
++      const NativeTextInputReply* state = NativeTextInputState();
++      const bool assoc = state ? state->mAssociateWithNext : false;
++      uint32_t textLength = 0;
++      if (!TextLength(textLength)) {
++        return false;
++      }
++
++      uint32_t start = static_cast<uint32_t>(selection.location);
++      uint32_t end = start + static_cast<uint32_t>(selection.length);
++
++      const bool selecting =
++          aCommand == Command::SelectLeft ||
++          aCommand == Command::SelectRight || aCommand == Command::SelectUp ||
++          aCommand == Command::SelectDown ||
++          aCommand == Command::SelectBeginLine ||
++          aCommand == Command::SelectEndLine ||
++          aCommand == Command::SelectBeginParagraph ||
++          aCommand == Command::SelectEndParagraph ||
++          aCommand == Command::SelectTop || aCommand == Command::SelectBottom;
++
++      if (!selecting && start != end) {
++        if (aCommand == Command::MoveLeft || aCommand == Command::MoveRight ||
++            aCommand == Command::MoveUp || aCommand == Command::MoveDown) {
++          const bool collapseToEnd =
++              aCommand == Command::MoveRight || aCommand == Command::MoveDown;
++          return SetSelectedRange(
++              NSMakeRange(collapseToEnd ? end : start, 0), assoc, false);
++        }
++        start = end =
++            (aCommand == Command::EndLine ||
++             aCommand == Command::EndParagraph ||
++             aCommand == Command::MoveBottom)
++                ? end
++                : start;
++      }
++
++      NativeTextInputQuery query = NativeTextInputQuery::Move;
++      NativeTextInputDirection direction = NativeTextInputDirection::Forward;
++      bool movingStart = false;
++      uint32_t from = start;
++      bool useAbsoluteOffset = false;
++      uint32_t absoluteOffset = 0;
++      bool absoluteAssoc = assoc;
++
 +      switch (aCommand) {
 +        case Command::MoveLeft:
-+          keyCode = kVKLeft;
-+          keyName = KEY_NAME_INDEX_ArrowLeft;
-+          break;
 +        case Command::SelectLeft:
-+          keyCode = kVKLeft;
-+          keyName = KEY_NAME_INDEX_ArrowLeft;
-+          extraModifiers = MODIFIER_SHIFT;
++          direction = NativeTextInputDirection::Left;
++          movingStart = true;
++          from = start;
 +          break;
 +        case Command::MoveRight:
-+          keyCode = kVKRight;
-+          keyName = KEY_NAME_INDEX_ArrowRight;
-+          break;
 +        case Command::SelectRight:
-+          keyCode = kVKRight;
-+          keyName = KEY_NAME_INDEX_ArrowRight;
-+          extraModifiers = MODIFIER_SHIFT;
++          direction = NativeTextInputDirection::Right;
++          from = end;
 +          break;
 +        case Command::MoveUp:
-+          keyCode = kVKUp;
-+          keyName = KEY_NAME_INDEX_ArrowUp;
-+          break;
 +        case Command::SelectUp:
-+          keyCode = kVKUp;
-+          keyName = KEY_NAME_INDEX_ArrowUp;
-+          extraModifiers = MODIFIER_SHIFT;
++          direction = NativeTextInputDirection::Up;
++          movingStart = true;
++          from = start;
 +          break;
 +        case Command::MoveDown:
-+          keyCode = kVKDown;
-+          keyName = KEY_NAME_INDEX_ArrowDown;
-+          break;
 +        case Command::SelectDown:
-+          keyCode = kVKDown;
-+          keyName = KEY_NAME_INDEX_ArrowDown;
-+          extraModifiers = MODIFIER_SHIFT;
++          direction = NativeTextInputDirection::Down;
++          from = end;
 +          break;
 +        case Command::BeginLine:
-+          keyCode = kVKHome;
-+          keyName = KEY_NAME_INDEX_Home;
-+          break;
 +        case Command::SelectBeginLine:
-+          keyCode = kVKHome;
-+          keyName = KEY_NAME_INDEX_Home;
-+          extraModifiers = MODIFIER_SHIFT;
++          query = NativeTextInputQuery::LineBoundary;
++          direction = NativeTextInputDirection::Backward;
++          movingStart = true;
++          from = start;
 +          break;
 +        case Command::EndLine:
-+          keyCode = kVKEnd;
-+          keyName = KEY_NAME_INDEX_End;
-+          break;
 +        case Command::SelectEndLine:
-+          keyCode = kVKEnd;
-+          keyName = KEY_NAME_INDEX_End;
-+          extraModifiers = MODIFIER_SHIFT;
++          query = NativeTextInputQuery::LineBoundary;
++          direction = NativeTextInputDirection::Forward;
++          from = end;
++          break;
++        case Command::BeginParagraph:
++        case Command::SelectBeginParagraph:
++          query = NativeTextInputQuery::ParagraphBoundary;
++          direction = NativeTextInputDirection::Backward;
++          movingStart = true;
++          from = start;
++          break;
++        case Command::EndParagraph:
++        case Command::SelectEndParagraph:
++          query = NativeTextInputQuery::ParagraphBoundary;
++          direction = NativeTextInputDirection::Forward;
++          from = end;
++          break;
++        case Command::MoveTop:
++        case Command::SelectTop:
++          useAbsoluteOffset = true;
++          absoluteOffset = 0;
++          absoluteAssoc = true;
++          movingStart = true;
++          break;
++        case Command::MoveBottom:
++        case Command::SelectBottom:
++          useAbsoluteOffset = true;
++          absoluteOffset = textLength;
++          absoluteAssoc = false;
 +          break;
 +        default:
-+          break;
++          return false;
 +      }
-+      if (!keyCode) {
-+        return false;
++
++      uint32_t newOffset = absoluteOffset;
++      bool newAssoc = absoluteAssoc;
++      if (!useAbsoluteOffset) {
++        NativeTextInputRequest moveRequest;
++        moveRequest.mQuery = query;
++        moveRequest.mDirection = direction;
++        moveRequest.mOffset = from;
++        moveRequest.mCount = 1;
++        moveRequest.mAssociateWithNext = assoc;
++        NativeTextInputReply moveReply;
++        if (!QueryNativeTextInput(moveRequest, moveReply) ||
++            moveReply.mOffset == UINT32_MAX ||
++            moveReply.mOffset > textLength) {
++          // Can't move any further in that direction.
++          return true;
++        }
++        newOffset = moveReply.mOffset;
++        newAssoc = moveReply.mAssociateWithNext;
 +      }
-+      Modifiers modifiers =
-+          mKeyboardSupport->CurrentModifiers() | extraModifiers;
-+      nsEventStatus status = nsEventStatus_eIgnore;
-+      if (!DispatchKeyDownEvent(keyCode, keyName, 0, modifiers, status)) {
-+        return false;
++
++      if (!selecting) {
++        return SetSelectedRange(NSMakeRange(newOffset, 0), newAssoc, false);
 +      }
-+      if (Destroyed()) {
-+        return false;
++
++      if (movingStart) {
++        const uint32_t newStart = std::min(newOffset, end);
++        return SetSelectedRange(NSMakeRange(newStart, end - newStart),
++                                newAssoc, false);
 +      }
-+      if (status != nsEventStatus_eConsumeNoDefault) {
-+        (void)DispatchKeyPressEvent(keyCode, keyName, 0, modifiers, status);
-+      }
-+      if (Destroyed()) {
-+        return false;
-+      }
-+      status = nsEventStatus_eIgnore;
-+      (void)DispatchKeyUpEvent(keyCode, keyName, 0, modifiers, status);
-+      return !Destroyed();
++      const uint32_t newEnd = std::max(newOffset, start);
++      return SetSelectedRange(NSMakeRange(start, newEnd - start), newAssoc,
++                              false);
 +    }
++    case Command::CharNext:
++    case Command::SelectCharNext:
++    case Command::CharPrevious:
++    case Command::SelectCharPrevious:
++      return false;
 +    default:
 +      return false;
    }
@@ -1021,7 +1092,7 @@ index e8f05ad59f6f..21e533331eb4 100644
  }
  
  static uint32_t ComputeKeyModifiers(uint32_t aCharCode) {
-@@ -136,7 +911,8 @@ static uint32_t ComputeKeyModifiers(uint32_t aCharCode) {
+@@ -136,7 +1087,8 @@
  }
  
  static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
@@ -1031,7 +1102,7 @@ index e8f05ad59f6f..21e533331eb4 100644
    aEvent.mKeyCode = aKeyCode;
    aEvent.mIsRepeat = false;
    aEvent.mKeyNameIndex = aKeyNameIndex;
-@@ -146,7 +922,7 @@ static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
+@@ -146,7 +1098,7 @@
    if (aEvent.mKeyNameIndex == KEY_NAME_INDEX_USE_STRING) {
      aEvent.mKeyValue = aCharCode;
    }
@@ -1040,7 +1111,7 @@ index e8f05ad59f6f..21e533331eb4 100644
    aEvent.mLocation = eKeyLocationStandard;
    aEvent.mTimeStamp = TimeStamp::Now();
  }
-@@ -154,12 +930,13 @@ static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
+@@ -154,12 +1106,13 @@
  bool TextInputHandler::DispatchKeyDownEvent(uint32_t aKeyCode,
                                              KeyNameIndex aKeyNameIndex,
                                              char16_t aCharCode,
@@ -1055,7 +1126,7 @@ index e8f05ad59f6f..21e533331eb4 100644
    nsresult rv = mDispatcher->BeginNativeInputTransaction();
    if (NS_FAILED(rv)) {
      NS_WARNING("BeginNativeInputTransaction is failed");
-@@ -171,12 +948,13 @@ static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
+@@ -171,12 +1124,13 @@
  bool TextInputHandler::DispatchKeyUpEvent(uint32_t aKeyCode,
                                            KeyNameIndex aKeyNameIndex,
                                            char16_t aCharCode,
@@ -1070,7 +1141,7 @@ index e8f05ad59f6f..21e533331eb4 100644
    nsresult rv = mDispatcher->BeginNativeInputTransaction();
    if (NS_FAILED(rv)) {
      NS_WARNING("BeginNativeInputTransaction is failed");
-@@ -188,12 +966,13 @@ static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
+@@ -188,12 +1142,13 @@
  bool TextInputHandler::DispatchKeyPressEvent(uint32_t aKeyCode,
                                               KeyNameIndex aKeyNameIndex,
                                               char16_t aCharCode,
@@ -1085,7 +1156,7 @@ index e8f05ad59f6f..21e533331eb4 100644
    nsresult rv = mDispatcher->BeginNativeInputTransaction();
    if (NS_FAILED(rv)) {
      NS_WARNING("BeginNativeInputTransaction is failed");
-@@ -205,34 +984,58 @@ static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
+@@ -205,34 +1160,58 @@
  bool TextInputHandler::EmulateKeyboardEvent(uint32_t aKeyCode,
                                              KeyNameIndex aKeyNameIndex,
                                              char16_t aCharCode) {

@@ -66,17 +66,9 @@ enum RuntimePreferences {
             "apz.fling_stop_velocity_threshold": 0.06
         ])
         
-        // Website appearance settings (applied at launch)
-        if Prefs.WebsiteSettings.forceDarkMode {
-            GeckoRuntime.setDefaultPrefs([
-                "layout.css.prefers-color-scheme.content-override": 0
-            ])
-        }
-        if Prefs.WebsiteSettings.blockImages {
-            GeckoRuntime.setDefaultPrefs([
-                "permissions.default.image": 2
-            ])
-        }
+        // Website appearance settings
+        WebsiteAppearancePolicyController.applyForceDarkMode()
+        WebsiteAppearancePolicyController.applyBlockImages()
         
         // HTTPS-only mode
         HTTPSOnlyModePolicyController.applyHTTPSOnlyMode()

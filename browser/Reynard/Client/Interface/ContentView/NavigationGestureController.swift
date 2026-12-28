@@ -60,6 +60,8 @@ final class NavigationGestureController: NSObject, _UINavigationInteractiveTrans
     private var forwardTransition: _UINavigationInteractiveTransitionBase!
     private var trackpadGestureRecognizer: TrackpadPanGestureRecognizer?
     private var trackpadTransition: _UINavigationInteractiveTransitionBase?
+    private var anywhereBackGestureRecognizer: TrackpadPanGestureRecognizer?
+    private var anywhereBackTransition: _UINavigationInteractiveTransitionBase?
     private var swipeTransitionContext: _UIViewControllerOneToOneTransitionContext?
     private var snapshotView: UIView?
     private var transitionContainerView: UIView?
@@ -190,6 +192,55 @@ final class NavigationGestureController: NSObject, _UINavigationInteractiveTrans
         
         trackpadGestureRecognizer.state = state
         trackpadTransition.handleNavigationTransition(trackpadGestureRecognizer)
+    }
+    
+    // MARK: - Anywhere Back Swipe
+    
+    // Drives the same native interactive pop transition (live portal view +
+    // previous-page snapshot + parallax card animation) as the screen-edge
+    // swipe, but from a pan gesture that starts anywhere on the page.
+    func beginAnywhereBackSwipe() -> Bool {
+        guard !isActive,
+              let gestureRecognizerView,
+              delegate?.navigationGestureController(self, canSwipeIn: .back) == true else {
+            return false
+        }
+        
+        let recognizer = TrackpadPanGestureRecognizer(view: gestureRecognizerView)
+        anywhereBackGestureRecognizer = recognizer
+        anywhereBackTransition = backTransition
+        recognizer.state = .began
+        backTransition.handleNavigationTransition(recognizer)
+        return isActive
+    }
+    
+    func updateAnywhereBackSwipe(translation: CGPoint, velocity: CGPoint) {
+        guard let recognizer = anywhereBackGestureRecognizer,
+              let transition = anywhereBackTransition else {
+            return
+        }
+        
+        let timestamp = CACurrentMediaTime()
+        recognizer.setReportedVelocity(velocity)
+        recognizer.move(to: translation, at: timestamp)
+        recognizer.state = .changed
+        transition.handleNavigationTransition(recognizer)
+    }
+    
+    func endAnywhereBackSwipe(translation: CGPoint, velocity: CGPoint, cancelled: Bool) {
+        guard let recognizer = anywhereBackGestureRecognizer,
+              let transition = anywhereBackTransition else {
+            return
+        }
+        
+        let timestamp = CACurrentMediaTime()
+        recognizer.setReportedVelocity(velocity)
+        recognizer.move(to: translation, at: timestamp)
+        recognizer.end(at: timestamp)
+        recognizer.state = cancelled ? .cancelled : .ended
+        transition.handleNavigationTransition(recognizer)
+        anywhereBackGestureRecognizer = nil
+        anywhereBackTransition = nil
     }
     
     // MARK: - Swipe Lifecycle
@@ -421,6 +472,7 @@ private final class TrackpadPanGestureRecognizer: UIPanGestureRecognizer {
     private var timestamp: TimeInterval = 0
     private var velocitySample: VelocitySample?
     private var previousVelocitySample: VelocitySample?
+    private var reportedVelocity: CGPoint?
     
     init(view: UIView) {
         trackedView = view
@@ -444,7 +496,14 @@ private final class TrackpadPanGestureRecognizer: UIPanGestureRecognizer {
         return translation
     }
     
+    func setReportedVelocity(_ velocity: CGPoint) {
+        reportedVelocity = velocity
+    }
+    
     override func velocity(in view: UIView?) -> CGPoint {
+        if let reportedVelocity {
+            return reportedVelocity
+        }
         guard let velocitySample else {
             return .zero
         }

@@ -12,6 +12,7 @@ final class SettingsViewController: SettingsTableViewController {
         case updates
         case jit
         case general
+        case quick
         case privacy
         case dataManagement
         case advanced
@@ -25,6 +26,8 @@ final class SettingsViewController: SettingsTableViewController {
                 return SettingsSectionText(headerTitle: NSLocalizedString("JIT", comment: ""))
             case .general:
                 return SettingsSectionText(headerTitle: NSLocalizedString("General", comment: ""))
+            case .quick:
+                return SettingsSectionText(headerTitle: NSLocalizedString("Quick Settings", comment: ""))
             case .privacy:
                 return SettingsSectionText(headerTitle: NSLocalizedString("Privacy", comment: ""))
             case .dataManagement:
@@ -40,6 +43,7 @@ final class SettingsViewController: SettingsTableViewController {
     private let updatesSection = UpdatesSettingsSection()
     private let jitSection = JITSettingsSection()
     private let generalSection = GeneralSettingsSection()
+    private let quickSection = QuickSettingsSection()
     private let privacySection = PrivacySettingsSection()
     private let dataManagementSection = DataManagementSettingsSection()
     private let advancedSection = AdvancedSettingsSection()
@@ -81,11 +85,13 @@ final class SettingsViewController: SettingsTableViewController {
         observeJITMode()
         observeAppUpdate()
         jitSection.refreshDisplayedState()
+        quickSection.refreshDisplayedState()
     }
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         jitSection.refreshDisplayedState()
+        quickSection.refreshDisplayedState()
         tableView.reloadData()
     }
     
@@ -107,6 +113,8 @@ final class SettingsViewController: SettingsTableViewController {
             return jitSection.rowCount
         case .general:
             return generalSection.rowCount
+        case .quick:
+            return quickSection.rowCount
         case .privacy:
             return privacySection.rowCount
         case .dataManagement:
@@ -134,6 +142,8 @@ final class SettingsViewController: SettingsTableViewController {
             return jitSection.cell(at: indexPath.row, tintColor: view.tintColor)
         case .general:
             return generalSection.cell(at: indexPath.row)
+        case .quick:
+            return quickSection.cell(at: indexPath.row)
         case .privacy:
             return privacySection.cell(at: indexPath.row)
         case .dataManagement:
@@ -169,6 +179,8 @@ final class SettingsViewController: SettingsTableViewController {
             jitSection.selectRow(at: indexPath.row, from: self)
         case .general:
             generalSection.selectRow(at: indexPath.row, from: self)
+        case .quick:
+            break
         case .privacy:
             privacySection.selectRow(at: indexPath.row, from: self)
         case .dataManagement:
