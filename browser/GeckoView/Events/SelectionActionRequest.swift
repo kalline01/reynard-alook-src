@@ -29,4 +29,9 @@ public struct PageSelectionState {
     public let clientRect: CGRect?
     /// True while a non-editable page selection/caret is active.
     public let active: Bool
+    /// Reason reported by Gecko's `mozcaretstatechanged` event, e.g.
+    /// "updateposition", "presscaret", "releasecaret", "invisibleselection".
+    public let reason: String
+    /// Touch point reported by Gecko for press events, in CSS pixels.
+    public let pressPoint: CGPoint
 }

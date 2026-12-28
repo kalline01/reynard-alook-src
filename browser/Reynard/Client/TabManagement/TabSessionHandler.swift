@@ -303,6 +303,11 @@ extension TabSessionHandler: NavigationDelegate {
             return
         }
         
+        // A new document never keeps an old page text selection; drop stale
+        // selection state so app-level gestures (swipe-to-go-back) are not
+        // blocked by a selection that no longer exists.
+        session.pageSelectionState = nil
+        
         if let error = session.currentLoadError {
             if error != tab.state.loadError {
                 _ = onLoadError(session: session, error: error)

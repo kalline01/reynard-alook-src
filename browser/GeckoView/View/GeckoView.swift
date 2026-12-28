@@ -336,14 +336,14 @@ final class GeckoTextSelectionSync {
 
     /// Diagnostic overlay for the page selection state reported by Gecko
     /// (`GeckoView:PageSelectionState`). `rect` is in widget device pixels.
-    static func showPageSelectionState(active: Bool, rect: CGRect?) {
+    static func showPageSelectionState(_ state: PageSelectionState) {
         guard let label = hudLabel else { return }
-        var text = " sel 0 "
-        if active {
-            if let rect {
-                text = " sel 1 @\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height)) "
+        var text = " sel 0 \(state.reason) "
+        if state.active {
+            if let rect = state.clientRect {
+                text = " sel 1 \(state.reason) @\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height)) p\(Int(state.pressPoint.x)),\(Int(state.pressPoint.y)) "
             } else {
-                text = " sel 1 @- "
+                text = " sel 1 \(state.reason) @- p\(Int(state.pressPoint.x)),\(Int(state.pressPoint.y)) "
             }
         }
         presentHUD(text, on: label)

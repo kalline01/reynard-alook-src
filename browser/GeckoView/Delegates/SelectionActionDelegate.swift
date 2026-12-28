@@ -57,12 +57,13 @@ func newSelectionActionHandler(_ session: GeckoSession) -> GeckoSessionHandler {
             delegate?.onHideSelectionAction(session: session)
             
         case .pageSelectionState:
-            if let state = parsePageSelectionState(message), state.active {
-                session.pageSelectionState = state
-                GeckoTextSelectionSync.showPageSelectionState(active: true, rect: state.clientRect)
-            } else {
-                session.pageSelectionState = nil
-                GeckoTextSelectionSync.showPageSelectionState(active: false, rect: nil)
+            if let state = parsePageSelectionState(message) {
+                if state.active {
+                    session.pageSelectionState = state
+                } else {
+                    session.pageSelectionState = nil
+                }
+                GeckoTextSelectionSync.showPageSelectionState(state)
             }
         }
         

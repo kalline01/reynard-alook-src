@@ -31,7 +31,12 @@ func parsePageSelectionState(_ message: [String: Any?]?) -> PageSelectionState? 
     }
     return PageSelectionState(
         clientRect: parseClientRect(message["clientRect"] ?? nil),
-        active: message["active"] as? Bool ?? false
+        active: message["active"] as? Bool ?? false,
+        reason: message["reason"] as? String ?? "",
+        pressPoint: CGPoint(
+            x: PayloadValue.cgFloat(message["clientX"] ?? nil) ?? 0,
+            y: PayloadValue.cgFloat(message["clientY"] ?? nil) ?? 0
+        )
     )
 }
 

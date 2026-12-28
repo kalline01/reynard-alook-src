@@ -232,42 +232,13 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    private static let pageSelectionTouchSlop: CGFloat = 28
-
-    private func isTouchingActivePageSelection(_ recognizer: UIGestureRecognizer) -> Bool {
+    private func hasActivePageSelection() -> Bool {
         guard let session,
               let engineView = session.engineView,
-              engineView.isDescendant(of: self),
-              let state = session.pageSelectionState else {
+              engineView.isDescendant(of: self) else {
             return false
         }
-
-        guard let clientRect = state.clientRect else {
-            return true
-        }
-
-        let scale = engineView.window?.screen.scale ?? UIScreen.main.scale
-        guard scale > 0 else {
-            return true
-        }
-        let rectInEngineView = CGRect(
-            x: clientRect.origin.x / scale,
-            y: clientRect.origin.y / scale,
-            width: clientRect.size.width / scale,
-            height: clientRect.size.height / scale
-        )
-        let rectInSelf = engineView.convert(rectInEngineView, to: self)
-        var startPoint = recognizer.location(in: self)
-        if let pan = recognizer as? UIPanGestureRecognizer {
-            let translation = pan.translation(in: self)
-            startPoint.x -= translation.x
-            startPoint.y -= translation.y
-        }
-        let guardZone = rectInSelf.insetBy(
-            dx: -Self.pageSelectionTouchSlop,
-            dy: -Self.pageSelectionTouchSlop
-        )
-        return guardZone.contains(startPoint)
+        return session.pageSelectionState != nil
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -289,9 +260,10 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
 
         // Non-editable page text selections use Gecko's own AccessibleCaret
         // handles, which are invisible to the UIKit text interaction queries
-        // above. Stay out of the way while the touch starts on the selection
-        // or its handles.
-        if isTouchingActivePageSelection(gestureRecognizer) {
+        // above. While a page text selection is active (its handles are on
+        // screen), stay out of the way entirely: grabbing either handle or
+        // extending the selection must never start the back transition.
+        if hasActivePageSelection() {
             return false
         }
 

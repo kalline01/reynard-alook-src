@@ -1,0 +1,18 @@
+diff --git a/mobile/shared/actors/SelectionActionDelegateParent.sys.mjs b/mobile/shared/actors/SelectionActionDelegateParent.sys.mjs
+index 3333a0cf3fb30d0ded0dddba4768396b3eda019b..8f6586d13dba570162b3ec623a447c7e33d94f0a 100644
+--- a/mobile/shared/actors/SelectionActionDelegateParent.sys.mjs
++++ b/mobile/shared/actors/SelectionActionDelegateParent.sys.mjs
+@@ -38,6 +38,13 @@ export class SelectionActionDelegateParent extends GeckoViewActorParent {
+         return this.eventDispatcher.sendRequest("GeckoView:HideMagnifier");
+       }
+ 
++      case "GeckoView:PageSelectionState": {
++        return this.eventDispatcher.sendRequest(
++          "GeckoView:PageSelectionState",
++          data
++        );
++      }
++
+       default: {
+         super.receiveMessage(aMessage);
+       }
