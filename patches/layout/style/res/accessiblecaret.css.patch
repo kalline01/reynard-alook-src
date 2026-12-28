@@ -1,5 +1,5 @@
 diff --git a/layout/style/res/accessiblecaret.css b/layout/style/res/accessiblecaret.css
-index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..4cd058e1f213120299e804d7012b44931c087146 100644
+index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..00152f59a14e94386cb0e91362d6238f9e71df22 100644
 --- a/layout/style/res/accessiblecaret.css
 +++ b/layout/style/res/accessiblecaret.css
 @@ -5,9 +5,13 @@
@@ -17,7 +17,7 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..4cd058e1f213120299e804d7012b4493
  }
  
  :host(.none) {
-@@ -18,79 +22,59 @@
+@@ -18,79 +22,57 @@
    visibility: hidden;
  }
  
@@ -86,9 +86,7 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..4cd058e1f213120299e804d7012b4493
 +   * keeping the start ("left") knob below the line also keeps it clear of
 +   * the callout menu the app shows above the selection. */
 +  left: calc(50% - var(--accessiblecaret-hit-target-size) / 2);
-+  top: calc(
-+    100% - (var(--accessiblecaret-hit-target-size) - var(--accessiblecaret-knob-size)) - 1px
-+  );
++  top: calc(100% - (var(--accessiblecaret-hit-target-size) - var(--accessiblecaret-knob-size)) / 2);
 +  width: var(--accessiblecaret-hit-target-size) !important;
 +  height: var(--accessiblecaret-hit-target-size) !important;
 +  background-image: radial-gradient(
@@ -138,7 +136,7 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..4cd058e1f213120299e804d7012b4493
 -      background-image: url("resource://gre-resources/accessiblecaret-tilt-right.svg");
 -    }
 -  }
-+  background-position: center bottom;
++  background-position: center;
 +  background-size: var(--accessiblecaret-knob-size)
 +    var(--accessiblecaret-knob-size);
  }

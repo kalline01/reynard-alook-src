@@ -1,5 +1,5 @@
 diff --git a/layout/base/AccessibleCaretManager.cpp b/layout/base/AccessibleCaretManager.cpp
-index 1b4d7ec83861..740d4c3810d3 100644
+index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..bc9a7295e7130aa22eb32aa1ea2f7a3d8903b016 100644
 --- a/layout/base/AccessibleCaretManager.cpp
 +++ b/layout/base/AccessibleCaretManager.cpp
 @@ -259,6 +259,9 @@ void AccessibleCaretManager::UpdateCaretsForCursorMode(
@@ -54,3 +54,33 @@ index 1b4d7ec83861..740d4c3810d3 100644
    }
  
    if (!aHints.contains(UpdateCaretsHint::DispatchNoEvent) && !mActiveCaret) {
+@@ -564,6 +570,29 @@ nsresult AccessibleCaretManager::PressCaret(const nsPoint& aPoint,
+   } else if (mCarets.GetSecond()->Contains(aPoint, TouchArea::CaretImage)) {
+     mActiveCaret = mCarets.GetSecond();
+     SetSelectionDirection(eDirNext);
++  } else {
++    // The 28px visual hit box is smaller than a fingertip, especially for the
++    // start (first) caret. Accept a press that lands within a small slop of
++    // either knob and pick the nearer caret, so a short selection with two
++    // close handles always grabs the handle closest to the touch point.
++    // 14 CSS px of touch slop, in app units (60 app units per CSS px).
++    const double slop = 14.0 * 60.0;
++    const double firstDistanceSq =
++        mCarets.GetFirst()->SquaredDistanceToImage(aPoint);
++    const double secondDistanceSq =
++        mCarets.GetSecond()->SquaredDistanceToImage(aPoint);
++    const double nearestDistanceSq =
++        firstDistanceSq <= secondDistanceSq ? firstDistanceSq
++                                            : secondDistanceSq;
++    if (nearestDistanceSq <= slop * slop) {
++      if (firstDistanceSq <= secondDistanceSq) {
++        mActiveCaret = mCarets.GetFirst();
++        SetSelectionDirection(eDirPrevious);
++      } else {
++        mActiveCaret = mCarets.GetSecond();
++        SetSelectionDirection(eDirNext);
++      }
++    }
+   }
+ 
+   if (mActiveCaret) {

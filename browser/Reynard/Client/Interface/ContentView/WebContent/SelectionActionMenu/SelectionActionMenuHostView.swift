@@ -16,6 +16,9 @@ final class SelectionActionMenuHostView: UITextView {
     private var menuInteraction: UIInteraction?
     private let onDismissed: (GeckoSession) -> Void
     private let onFindInPage: (GeckoSession, String) -> Void
+    /// Extra space added above the selection rect so the callout bar floats
+    /// clear of the selection's first line and its start (left) handle.
+    private static let menuTopClearance: CGFloat = 22
     
     override var canBecomeFirstResponder: Bool {
         true
@@ -131,8 +134,11 @@ final class SelectionActionMenuHostView: UITextView {
             view.addSubview(self)
         }
         
-        if frame != anchorRect {
-            frame = anchorRect
+        let paddedFrame = anchorRect.inset(
+            by: UIEdgeInsets(top: -Self.menuTopClearance, left: 0, bottom: 0, right: 0)
+        )
+        if frame != paddedFrame {
+            frame = paddedFrame
         }
         
         text = selection

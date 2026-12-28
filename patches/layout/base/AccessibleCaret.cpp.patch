@@ -1,5 +1,5 @@
 diff --git a/layout/base/AccessibleCaret.cpp b/layout/base/AccessibleCaret.cpp
-index ad10aebbf16c..38ce44b55771 100644
+index ad10aebbf16cccec7701b9673f90e5c329d5a731..5396df79626f004156d8078e60a3af6a58d1660d 100644
 --- a/layout/base/AccessibleCaret.cpp
 +++ b/layout/base/AccessibleCaret.cpp
 @@ -38,6 +38,7 @@ NS_IMPL_ISUPPORTS(AccessibleCaret::DummyTouchListener, nsIDOMEventListener)
@@ -28,3 +28,32 @@ index ad10aebbf16c..38ce44b55771 100644
  /* static */
  nsAutoString AccessibleCaret::AppearanceString(Appearance aAppearance) {
    nsAutoString string;
+@@ -175,6 +187,28 @@ bool AccessibleCaret::Contains(const nsPoint& aPoint,
+   return textOverlayRect.Contains(aPoint) || caretImageRect.Contains(aPoint);
+ }
+ 
++double AccessibleCaret::SquaredDistanceToImage(const nsPoint& aPoint) const {
++  if (!IsVisuallyVisible()) {
++    return 1e30;
++  }
++
++  nsRect caretImageRect =
++      nsLayoutUtils::GetRectRelativeToFrame(CaretImageElement(), RootFrame());
++  double dx = 0.0;
++  double dy = 0.0;
++  if (aPoint.x < caretImageRect.x) {
++    dx = double(caretImageRect.x - aPoint.x);
++  } else if (aPoint.x > caretImageRect.XMost()) {
++    dx = double(aPoint.x - caretImageRect.XMost());
++  }
++  if (aPoint.y < caretImageRect.y) {
++    dy = double(caretImageRect.y - aPoint.y);
++  } else if (aPoint.y > caretImageRect.YMost()) {
++    dy = double(aPoint.y - caretImageRect.YMost());
++  }
++  return dx * dx + dy * dy;
++}
++
+ void AccessibleCaret::EnsureApzAware() {
+   // If the caret element was cloned, the listener might have been lost. So
+   // if that's the case we register a dummy listener if there isn't one on

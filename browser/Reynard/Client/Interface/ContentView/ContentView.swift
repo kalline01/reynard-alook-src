@@ -904,6 +904,14 @@ extension ContentView: NavigationGestureControllerDelegate {
             return false
         }
         
+        // While a text selection is being adjusted (UIKit text input handles
+        // or Gecko page selection handles), the screen-edge pan must not
+        // start: it cancels the touch sequence on the web view and steals the
+        // drag from the left selection handle near the screen edge.
+        if webContentView.hasActiveTextInteraction || hasActivePageSelection() {
+            return false
+        }
+        
         return direction == .back ? canGoBack : canGoForward
     }
     

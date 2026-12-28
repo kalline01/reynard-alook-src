@@ -1,5 +1,5 @@
 diff --git a/layout/base/AccessibleCaret.h b/layout/base/AccessibleCaret.h
-index 6fbba2373305..a6dfe3521d8e 100644
+index 6fbba23733051b34db1f0534bfdbd6a48ad40fcf..729983496eff2b99d9010b3265e99a9491d4e68b 100644
 --- a/layout/base/AccessibleCaret.h
 +++ b/layout/base/AccessibleCaret.h
 @@ -80,6 +80,8 @@ class AccessibleCaret {
@@ -11,3 +11,17 @@ index 6fbba2373305..a6dfe3521d8e 100644
    // Return true if current appearance is either Normal, NormalNotShown, Left,
    // or Right.
    bool IsLogicallyVisible() const { return mAppearance != Appearance::None; }
+@@ -125,6 +127,13 @@ class AccessibleCaret {
+   };
+   bool Contains(const nsPoint& aPoint, TouchArea aTouchArea) const;
+ 
++  // Squared distance (in app units squared) from aPoint (in app units,
++  // relative to the root frame) to the caret image hit box. Returns 0 when
++  // the point is inside the box. Used to widen the touch target for
++  // fingertips and pick the nearest caret when the two handles are close
++  // (e.g. a short selection).
++  double SquaredDistanceToImage(const nsPoint& aPoint) const;
++
+   // The geometry center of the imaginary caret (nsCaret) to which this
+   // AccessibleCaret is attached. It is needed when dragging the caret.
+   nsPoint LogicalPosition() const { return mImaginaryCaretRect.Center(); }
