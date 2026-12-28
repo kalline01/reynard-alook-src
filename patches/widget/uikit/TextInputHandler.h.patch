@@ -1,5 +1,5 @@
 diff --git a/widget/uikit/TextInputHandler.h b/widget/uikit/TextInputHandler.h
-index 5073da48f88c..1c60a21f2b5e 100644
+index 5073da4..99111e1 100644
 --- a/widget/uikit/TextInputHandler.h
 +++ b/widget/uikit/TextInputHandler.h
 @@ -8,13 +8,24 @@
@@ -27,7 +27,7 @@ index 5073da48f88c..1c60a21f2b5e 100644
  class TextEventDispatcher;
  
  // This is the temporary input class. When implementing UITextInpt protocol, we
-@@ -36,29 +47,114 @@ class TextInputHandler final : public TextEventDispatcherListener {
+@@ -36,29 +47,117 @@ class TextInputHandler final : public TextEventDispatcherListener {
                              WidgetKeyboardEvent& aKeyboardEvent,
                              uint32_t aIndexOfKeypress, void* aData) override;
  
@@ -54,7 +54,10 @@ index 5073da48f88c..1c60a21f2b5e 100644
 +
 +  bool SelectedRange(NSRange& aRange);
 +  bool SetSelectedRange(const NSRange& aRange, bool aAssociateWithNext = true,
-+                        bool aForDeletion = false);
++                        bool aForDeletion = false,
++                        bool aNotifyInputDelegate = false);
++  bool ApplyNativeTextInputSelection(uint32_t aOffset, uint32_t aLength,
++                                     bool aAssociateWithNext = true);
 +
 +  bool QueryNativeTextInput(const NativeTextInputRequest& aRequest,
 +                            NativeTextInputReply& aReply);

@@ -221,9 +221,6 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
             let shouldNavigate = recognizer.state == .ended
             && translation.x > abs(translation.y)
             && (translation.x > distanceThreshold || velocity.x > UX.anywhereBackVelocityThreshold)
-            if shouldNavigate {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            }
             navigationGestureController.endAnywhereBackSwipe(
                 translation: translation,
                 velocity: velocity,

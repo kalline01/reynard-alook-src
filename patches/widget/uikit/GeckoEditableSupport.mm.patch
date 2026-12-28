@@ -1,9 +1,8 @@
 diff --git a/widget/uikit/GeckoEditableSupport.mm b/widget/uikit/GeckoEditableSupport.mm
 new file mode 100644
-index 000000000000..b62cb095bdb2
 --- /dev/null
 +++ b/widget/uikit/GeckoEditableSupport.mm
-@@ -0,0 +1,4474 @@
+@@ -0,0 +1,4502 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -764,7 +763,8 @@ index 000000000000..b62cb095bdb2
 +
 +bool TextInputHandler::SetSelectedRange(const NSRange& aRange,
 +                                        bool aAssociateWithNext,
-+                                        bool aForDeletion) {
++                                        bool aForDeletion,
++                                        bool aNotifyInputDelegate) {
 +  RefPtr<TextInputHandler> self(this);
 +  if (Destroyed() || aRange.location == NSNotFound) {
 +    return false;
@@ -820,12 +820,39 @@ index 000000000000..b62cb095bdb2
 +    mSelectedRangeOverride = Some(aRange);
 +  }
 +
-+  if (!SynchronizeTextInputState()) {
++  if (!SynchronizeTextInputState(aNotifyInputDelegate)) {
 +    return false;
 +  }
 +
 +  return mNativeTextInputState->mSelectionStart == aRange.location &&
 +         mNativeTextInputState->mSelectionLength == aRange.length;
++}
++
++// Apply a caret or selection change requested by UIKit editing commands (for
++// example the space bar trackpad). Prefer the synchronous native query so the
++// new selection is guaranteed to be in Gecko's content process before UIKit
++// asks for it, then synchronize with delegate notifications so UIKit's keyboard
++// state, caret and selection views follow the new range.
++bool TextInputHandler::ApplyNativeTextInputSelection(uint32_t aOffset,
++                                                     uint32_t aLength,
++                                                     bool aAssociateWithNext) {
++  RefPtr<TextInputHandler> self(this);
++  if (Destroyed() || aOffset == UINT32_MAX) {
++    return false;
++  }
++
++  NativeTextInputRequest request;
++  request.mQuery = NativeTextInputQuery::SetSelection;
++  request.mOffset = aOffset;
++  request.mLength = aLength;
++  request.mAssociateWithNext = aAssociateWithNext;
++  NativeTextInputReply reply;
++  if (QueryNativeTextInput(request, reply)) {
++    return SynchronizeTextInputState(true);
++  }
++
++  return SetSelectedRange(NSMakeRange(aOffset, aLength), aAssociateWithNext,
++                          false, /* aNotifyInputDelegate */ true);
 +}
 +
 +bool TextInputHandler::TextLength(uint32_t& aLength) {

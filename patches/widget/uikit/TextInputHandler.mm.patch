@@ -1,4 +1,5 @@
 diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
+index e8f05ad..398e7c9 100644
 --- a/widget/uikit/TextInputHandler.mm
 +++ b/widget/uikit/TextInputHandler.mm
 @@ -2,16 +2,23 @@
@@ -569,7 +570,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
  }
  
  void TextInputHandler::OnRemovedFrom(
-@@ -43,7 +570,38 @@
+@@ -43,7 +570,38 @@ void TextInputHandler::OnRemovedFrom(
  void TextInputHandler::WillDispatchKeyboardEvent(
      TextEventDispatcher* aTextEventDispatcher,
      WidgetKeyboardEvent& aKeyboardEvent, uint32_t aIndexOfKeypress,
@@ -609,7 +610,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
  
  bool TextInputHandler::InsertText(NSString* aText) {
    nsString str;
-@@ -57,6 +615,60 @@
+@@ -57,6 +615,60 @@ bool TextInputHandler::InsertText(NSString* aText) {
      return false;
    }
  
@@ -670,7 +671,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
    if (str.Length() == 1) {
      char16_t charCode = str[0];
      if (charCode == 0x0a) {
-@@ -71,24 +683,154 @@
+@@ -71,24 +683,154 @@ bool TextInputHandler::InsertText(NSString* aText) {
      }
    }
  
@@ -833,7 +834,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
  }
  
  bool TextInputHandler::HandleCommand(Command aCommand) {
-@@ -100,32 +842,241 @@
+@@ -100,32 +842,243 @@ bool TextInputHandler::HandleCommand(Command aCommand) {
      return false;
    }
  
@@ -898,6 +899,9 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
 +      // trackpad is dragged. Move the caret through the native text input
 +      // protocol so that Gecko's selection and UIKit's caret/selection UI stay
 +      // in sync (emulated arrow key events only moved Gecko's caret).
++      if (!SynchronizeTextInputState(true)) {
++        return false;
++      }
 +      NSRange selection = NSMakeRange(NSNotFound, 0);
 +      if (!SelectedRange(selection) || selection.location == NSNotFound) {
 +        return false;
@@ -927,8 +931,8 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
 +            aCommand == Command::MoveUp || aCommand == Command::MoveDown) {
 +          const bool collapseToEnd =
 +              aCommand == Command::MoveRight || aCommand == Command::MoveDown;
-+          return SetSelectedRange(
-+              NSMakeRange(collapseToEnd ? end : start, 0), assoc, false);
++          return ApplyNativeTextInputSelection(
++              collapseToEnd ? end : start, 0, assoc);
 +        }
 +        start = end =
 +            (aCommand == Command::EndLine ||
@@ -1033,17 +1037,16 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
 +      }
 +
 +      if (!selecting) {
-+        return SetSelectedRange(NSMakeRange(newOffset, 0), newAssoc, false);
++        return ApplyNativeTextInputSelection(newOffset, 0, newAssoc);
 +      }
 +
 +      if (movingStart) {
 +        const uint32_t newStart = std::min(newOffset, end);
-+        return SetSelectedRange(NSMakeRange(newStart, end - newStart),
-+                                newAssoc, false);
++        return ApplyNativeTextInputSelection(newStart, end - newStart,
++                                             newAssoc);
 +      }
 +      const uint32_t newEnd = std::max(newOffset, start);
-+      return SetSelectedRange(NSMakeRange(start, newEnd - start), newAssoc,
-+                              false);
++      return ApplyNativeTextInputSelection(start, newEnd - start, newAssoc);
 +    }
 +    case Command::CharNext:
 +    case Command::SelectCharNext:
@@ -1092,7 +1095,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
  }
  
  static uint32_t ComputeKeyModifiers(uint32_t aCharCode) {
-@@ -136,7 +1087,8 @@
+@@ -136,7 +1089,8 @@ static uint32_t ComputeKeyModifiers(uint32_t aCharCode) {
  }
  
  static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
@@ -1102,7 +1105,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
    aEvent.mKeyCode = aKeyCode;
    aEvent.mIsRepeat = false;
    aEvent.mKeyNameIndex = aKeyNameIndex;
-@@ -146,7 +1098,7 @@
+@@ -146,7 +1100,7 @@ static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
    if (aEvent.mKeyNameIndex == KEY_NAME_INDEX_USE_STRING) {
      aEvent.mKeyValue = aCharCode;
    }
@@ -1111,7 +1114,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
    aEvent.mLocation = eKeyLocationStandard;
    aEvent.mTimeStamp = TimeStamp::Now();
  }
-@@ -154,12 +1106,13 @@
+@@ -154,12 +1108,13 @@ static void InitKeyEvent(WidgetKeyboardEvent& aEvent, uint32_t aKeyCode,
  bool TextInputHandler::DispatchKeyDownEvent(uint32_t aKeyCode,
                                              KeyNameIndex aKeyNameIndex,
                                              char16_t aCharCode,
@@ -1126,7 +1129,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
    nsresult rv = mDispatcher->BeginNativeInputTransaction();
    if (NS_FAILED(rv)) {
      NS_WARNING("BeginNativeInputTransaction is failed");
-@@ -171,12 +1124,13 @@
+@@ -171,12 +1126,13 @@ bool TextInputHandler::DispatchKeyDownEvent(uint32_t aKeyCode,
  bool TextInputHandler::DispatchKeyUpEvent(uint32_t aKeyCode,
                                            KeyNameIndex aKeyNameIndex,
                                            char16_t aCharCode,
@@ -1141,7 +1144,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
    nsresult rv = mDispatcher->BeginNativeInputTransaction();
    if (NS_FAILED(rv)) {
      NS_WARNING("BeginNativeInputTransaction is failed");
-@@ -188,12 +1142,13 @@
+@@ -188,12 +1144,13 @@ bool TextInputHandler::DispatchKeyUpEvent(uint32_t aKeyCode,
  bool TextInputHandler::DispatchKeyPressEvent(uint32_t aKeyCode,
                                               KeyNameIndex aKeyNameIndex,
                                               char16_t aCharCode,
@@ -1156,7 +1159,7 @@ diff --git a/widget/uikit/TextInputHandler.mm b/widget/uikit/TextInputHandler.mm
    nsresult rv = mDispatcher->BeginNativeInputTransaction();
    if (NS_FAILED(rv)) {
      NS_WARNING("BeginNativeInputTransaction is failed");
-@@ -205,34 +1160,58 @@
+@@ -205,34 +1162,58 @@ bool TextInputHandler::DispatchKeyPressEvent(uint32_t aKeyCode,
  bool TextInputHandler::EmulateKeyboardEvent(uint32_t aKeyCode,
                                              KeyNameIndex aKeyNameIndex,
                                              char16_t aCharCode) {
