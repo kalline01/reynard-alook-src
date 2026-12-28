@@ -8,8 +8,11 @@
 #   - XUL debug symbols (strip -x)
 #   - *.lproj folders other than en / zh-Hans / zh-Hant / Base
 #   - hyphenation dictionaries other than English / Chinese
-#   - Gecko devtools front-end + debugger sources (moz-src)
 #   - spelling dictionaries other than en-US / zh
+#
+# NOTE: do NOT delete moz-src/ or chrome/devtools/. moz-src/ is a runtime
+# resource root (moz-src:///toolkit/actors/..., .../components/search/...) that
+# GeckoView actors import at runtime; deleting it breaks page loading.
 #
 # Run this on a TrollStore (or otherwise re-signed) build: stripping the
 # Mach-O binary invalidates an App Store / ad-hoc signature.
@@ -59,13 +62,7 @@ if [ -d "$FRAMEWORKS/hyphenation" ]; then
 	done
 fi
 
-# 3. Devtools front-end / debugger sources.
-if [ -d "$FRAMEWORKS" ]; then
-	find "$FRAMEWORKS" -maxdepth 3 -type d -name 'devtools' -exec rm -rf {} +
-fi
-rm -rf "$FRAMEWORKS/moz-src"
-
-# 4. Spell-checker dictionaries: English + Chinese only.
+# 3. Spell-checker dictionaries: English + Chinese only.
 if [ -d "$FRAMEWORKS/dictionaries" ]; then
 	find "$FRAMEWORKS/dictionaries" -type f | while IFS= read -r file; do
 		case "$(basename "$file")" in
@@ -75,7 +72,7 @@ if [ -d "$FRAMEWORKS/dictionaries" ]; then
 	done
 fi
 
-# 5. Strip XUL's 1M+ symbols.
+# 4. Strip XUL's 1M+ symbols.
 XUL="$APP_PATH/Frameworks/XUL"
 if [ -f "$XUL" ]; then
 	xcrun strip -x "$XUL" 2>/dev/null || strip -x "$XUL" 2>/dev/null || echo "warning: strip failed for XUL"
