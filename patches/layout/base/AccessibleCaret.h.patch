@@ -1,5 +1,5 @@
 diff --git a/layout/base/AccessibleCaret.h b/layout/base/AccessibleCaret.h
-index 6fbba23733051b34db1f0534bfdbd6a48ad40fcf..729983496eff2b99d9010b3265e99a9491d4e68b 100644
+index 6fbba23733051b34db1f0534bfdbd6a48ad40fcf..bd318e65b282f5cbeffbf1f623196aa77e254f00 100644
 --- a/layout/base/AccessibleCaret.h
 +++ b/layout/base/AccessibleCaret.h
 @@ -80,6 +80,8 @@ class AccessibleCaret {
@@ -11,7 +11,7 @@ index 6fbba23733051b34db1f0534bfdbd6a48ad40fcf..729983496eff2b99d9010b3265e99a94
    // Return true if current appearance is either Normal, NormalNotShown, Left,
    // or Right.
    bool IsLogicallyVisible() const { return mAppearance != Appearance::None; }
-@@ -125,6 +127,13 @@ class AccessibleCaret {
+@@ -125,10 +127,21 @@ class AccessibleCaret {
    };
    bool Contains(const nsPoint& aPoint, TouchArea aTouchArea) const;
  
@@ -25,3 +25,11 @@ index 6fbba23733051b34db1f0534bfdbd6a48ad40fcf..729983496eff2b99d9010b3265e99a94
    // The geometry center of the imaginary caret (nsCaret) to which this
    // AccessibleCaret is attached. It is needed when dragging the caret.
    nsPoint LogicalPosition() const { return mImaginaryCaretRect.Center(); }
+ 
++  // The imaginary caret rect in root frame coordinates. It spans the caret's
++  // line box and is used to build a generous press target around the caret.
++  const nsRect& GetImaginaryCaretRect() const { return mImaginaryCaretRect; }
++
+   // Element for 'Intersects' test. This is the container of the caret image
+   // and text-overlay elements. See CreateCaretElement() for the content
+   // structure.

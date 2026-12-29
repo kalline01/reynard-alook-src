@@ -1,5 +1,5 @@
 diff --git a/layout/base/AccessibleCaretManager.cpp b/layout/base/AccessibleCaretManager.cpp
-index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..b19d68062cf998b9689a20dd6880cc57e19534e8 100644
+index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..1b1d141b0f8dd78ac18b778a6776c2b33bfda6a7 100644
 --- a/layout/base/AccessibleCaretManager.cpp
 +++ b/layout/base/AccessibleCaretManager.cpp
 @@ -259,6 +259,9 @@ void AccessibleCaretManager::UpdateCaretsForCursorMode(
@@ -54,43 +54,66 @@ index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..b19d68062cf998b9689a20dd6880cc57
    }
  
    if (!aHints.contains(UpdateCaretsHint::DispatchNoEvent) && !mActiveCaret) {
-@@ -558,12 +564,38 @@ nsresult AccessibleCaretManager::PressCaret(const nsPoint& aPoint,
+@@ -558,12 +564,57 @@ nsresult AccessibleCaretManager::PressCaret(const nsPoint& aPoint,
    MOZ_ASSERT(aEventClass == eMouseEventClass || aEventClass == eTouchEventClass,
               "Unexpected event class!");
  
 -  if (mCarets.GetFirst()->Contains(aPoint, TouchArea::CaretImage)) {
-+  // Accept a press anywhere on the caret element -- both the knob image and
-+  // the vertical stem (the whole finger-sized handle, like iOS/Alook) -- not
-+  // just the small knob circle.
-+  if (mCarets.GetFirst()->Contains(aPoint, TouchArea::Full)) {
-     mActiveCaret = mCarets.GetFirst();
-     SetSelectionDirection(eDirPrevious);
+-    mActiveCaret = mCarets.GetFirst();
+-    SetSelectionDirection(eDirPrevious);
 -  } else if (mCarets.GetSecond()->Contains(aPoint, TouchArea::CaretImage)) {
-+  } else if (mCarets.GetSecond()->Contains(aPoint, TouchArea::Full)) {
-     mActiveCaret = mCarets.GetSecond();
-     SetSelectionDirection(eDirNext);
-+  } else {
-+    // The 28px visual hit box is smaller than a fingertip, especially for the
-+    // start (first) caret. Accept a press that lands within a small slop of
-+    // either knob and pick the nearer caret, so a short selection with two
-+    // close handles always grabs the handle closest to the touch point.
-+    // 14 CSS px of touch slop, in app units (60 app units per CSS px).
-+    const double slop = 14.0 * 60.0;
-+    const double firstDistanceSq =
-+        mCarets.GetFirst()->SquaredDistanceToImage(aPoint);
-+    const double secondDistanceSq =
-+        mCarets.GetSecond()->SquaredDistanceToImage(aPoint);
-+    const double nearestDistanceSq =
-+        firstDistanceSq <= secondDistanceSq ? firstDistanceSq
-+                                            : secondDistanceSq;
-+    if (nearestDistanceSq <= slop * slop) {
-+      if (firstDistanceSq <= secondDistanceSq) {
-+        mActiveCaret = mCarets.GetFirst();
-+        SetSelectionDirection(eDirPrevious);
-+      } else {
-+        mActiveCaret = mCarets.GetSecond();
-+        SetSelectionDirection(eDirNext);
-+      }
+-    mActiveCaret = mCarets.GetSecond();
+-    SetSelectionDirection(eDirNext);
++  // Accept a press anywhere on the handle, like iOS's native text-selection
++  // grabbers: the knob, the vertical stem, and a finger-sized margin around
++  // the caret's line box. The shadow-DOM handle elements are laid out by CSS,
++  // so their layout rects alone are not a reliable press target; the caret's
++  // imaginary rect (the line box at the caret position) is.
++  auto pressScore = [&](const AccessibleCaret* aCaret)
++      -> std::pair<double, double> {
++    if (!aCaret->IsVisuallyVisible()) {
++      return {1e30, 1e30};
++    }
++    const nsRect& caretRect = aCaret->GetImaginaryCaretRect();
++    const double lineDx =
++        double(aPoint.x) - double(caretRect.x + caretRect.width / 2);
++    if (aCaret->Contains(aPoint, TouchArea::Full)) {
++      return {0.0, lineDx * lineDx};
++    }
++    if (caretRect.IsEmpty()) {
++      return {1e30, 1e30};
++    }
++    // 22 CSS px of finger slop around the line box, plus extra room below the
++    // line for the knob hanging under it (60 app units per CSS px).
++    const nscoord kSlop = 22 * 60;
++    const nscoord kKnobDrop = 30 * 60;
++    nsRect target(caretRect.x - kSlop, caretRect.y - kSlop,
++                  caretRect.width + 2 * kSlop,
++                  caretRect.height + 2 * kSlop + kKnobDrop);
++    double dx = 0.0;
++    double dy = 0.0;
++    if (aPoint.x < target.x) {
++      dx = double(target.x - aPoint.x);
++    } else if (aPoint.x > target.XMost()) {
++      dx = double(aPoint.x - target.XMost());
++    }
++    if (aPoint.y < target.y) {
++      dy = double(target.y - aPoint.y);
++    } else if (aPoint.y > target.YMost()) {
++      dy = double(aPoint.y - target.YMost());
++    }
++    return {dx * dx + dy * dy, lineDx * lineDx};
++  };
++
++  const auto firstScore = pressScore(mCarets.GetFirst());
++  const auto secondScore = pressScore(mCarets.GetSecond());
++  if (firstScore.first == 0.0 || secondScore.first == 0.0) {
++    if (firstScore <= secondScore) {
++      mActiveCaret = mCarets.GetFirst();
++      SetSelectionDirection(eDirPrevious);
++    } else {
++      mActiveCaret = mCarets.GetSecond();
++      SetSelectionDirection(eDirNext);
 +    }
    }
  
