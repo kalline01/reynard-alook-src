@@ -1,8 +1,8 @@
 diff --git a/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs b/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
-index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb662824fce332d 100644
+index 6d21d73..f8e91d5 100644
 --- a/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
 +++ b/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
-@@ -2,12 +2,434 @@
+@@ -2,12 +2,573 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
  
@@ -30,12 +30,21 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +    this.drag = null;
 +    this.rafPending = false;
 +    this.bound = false;
++    this.pendingHide = false;
++    this.dragListeners = false;
 +    this.onScroll = () => this.scheduleReposition();
 +  }
 +
 +  setActive(active) {
 +    try {
 +      if (!active) {
++        if (this.drag) {
++          // A re-layout/state notification arriving mid-drag (e.g. the
++          // selection temporarily looking collapsed) must not tear the
++          // handles out from under the finger; hide when the drag ends.
++          this.pendingHide = true;
++          return;
++        }
 +        this.hide();
 +        return;
 +      }
@@ -53,6 +62,8 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +  hide() {
 +    this.active = false;
 +    this.drag = null;
++    this.pendingHide = false;
++    this._detachDragListeners();
 +    this._unbind();
 +    if (this.host) {
 +      try {
@@ -120,10 +131,6 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +    wrap._knob = knob;
 +    wrap._stem = stem;
 +    wrap.addEventListener("pointerdown", e => this._onDown(e, kind, wrap));
-+    wrap.addEventListener("pointermove", e => this._onMove(e));
-+    wrap.addEventListener("pointerup", e => this._onUp(e));
-+    wrap.addEventListener("pointercancel", e => this._onUp(e));
-+    wrap.addEventListener("lostpointercapture", e => this._onUp(e));
 +    wrap.addEventListener(
 +      "touchstart",
 +      e => {
@@ -170,6 +177,32 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +    } catch (e) {}
 +  }
 +
++  _attachDragListeners() {
++    if (this.dragListeners) {
++      return;
++    }
++    this.dragListeners = true;
++    this._winMove = e => this._onMove(e);
++    this._winUp = e => this._onUp(e);
++    try {
++      this.win.addEventListener("pointermove", this._winMove, true);
++      this.win.addEventListener("pointerup", this._winUp, true);
++      this.win.addEventListener("pointercancel", this._winUp, true);
++    } catch (e) {}
++  }
++
++  _detachDragListeners() {
++    if (!this.dragListeners) {
++      return;
++    }
++    this.dragListeners = false;
++    try {
++      this.win.removeEventListener("pointermove", this._winMove, true);
++      this.win.removeEventListener("pointerup", this._winUp, true);
++      this.win.removeEventListener("pointercancel", this._winUp, true);
++    } catch (e) {}
++  }
++
 +  scheduleReposition() {
 +    if (!this.active || this.rafPending) {
 +      return;
@@ -200,18 +233,7 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +        this._setDisplay(false);
 +        return;
 +      }
-+      const range = sel.getRangeAt(0);
-+      let rects = [];
-+      try {
-+        rects = Array.from(range.getClientRects());
-+      } catch (e) {}
-+      rects = rects.filter(r => r.height > 0.5 && r.width > 0.5);
-+      if (!rects.length) {
-+        const r = range.getBoundingClientRect();
-+        if (r.height > 0.5 || r.width > 0.5) {
-+          rects = [r];
-+        }
-+      }
++      const rects = this._selectionRects(sel.getRangeAt(0));
 +      if (!rects.length) {
 +        this._setDisplay(false);
 +        return;
@@ -239,6 +261,42 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +      this._setDisplay(true);
 +    } catch (e) {
 +      this._setDisplay(false);
++    }
++  }
++
++  _selectionRects(range) {
++    let rects = [];
++    try {
++      rects = Array.from(range.getClientRects());
++    } catch (e) {}
++    rects = rects.filter(r => r.height > 0.5 && r.width > 0.5);
++    if (!rects.length) {
++      const r = range.getBoundingClientRect();
++      if (r.height > 0.5 || r.width > 0.5) {
++        rects = [r];
++      }
++    }
++    return rects;
++  }
++
++  // The text point a handle is visually attached to (viewport coordinates).
++  _handleAnchor(kind) {
++    try {
++      const sel = this.win.getSelection();
++      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
++        return null;
++      }
++      const rects = this._selectionRects(sel.getRangeAt(0));
++      if (!rects.length) {
++        return null;
++      }
++      const r = kind === "start" ? rects[0] : rects[rects.length - 1];
++      return {
++        x: kind === "start" ? r.left : r.right,
++        y: r.top + r.height / 2,
++      };
++    } catch (e) {
++      return null;
 +    }
 +  }
 +
@@ -282,13 +340,19 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +        return;
 +      }
 +      const sel = this.win.getSelection();
-+      if (!sel || sel.rangeCount === 0) {
++      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
 +        return;
 +      }
 +      const range = sel.getRangeAt(0);
 +      e.preventDefault();
 +      e.stopPropagation();
-+      this.drag = {
++      // The knobs deliberately hang above/below the text line. Mapping the
++      // finger itself to a caret position would therefore land on the
++      // neighbouring line and make the selection run away from the finger.
++      // Instead remember where the handle's text anchor is relative to the
++      // touch point and move the caret by that same offset.
++      const anchor = this._handleAnchor(kind);
++      const drag = {
 +        kind,
 +        pointerId: e.pointerId,
 +        fixedNode: kind === "start" ? range.endContainer : range.startContainer,
@@ -297,10 +361,15 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +        lastX: e.clientX,
 +        lastY: e.clientY,
 +        hasMoved: false,
++        offX: anchor ? anchor.x - e.clientX : 0,
++        offY: anchor ? anchor.y - e.clientY : 0,
 +      };
++      this.drag = drag;
++      this.pendingHide = false;
 +      try {
 +        wrap.setPointerCapture(e.pointerId);
 +      } catch (err) {}
++      this._attachDragListeners();
 +      this._startAutoScroll();
 +    } catch (err) {
 +      this.drag = null;
@@ -324,12 +393,18 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +
 +  _applyCaretAt(drag, x, y) {
 +    try {
-+      const pos = this._caretAt(x, y);
++      const pos = this._caretAt(x + (drag.offX || 0), y + (drag.offY || 0));
 +      if (!pos) {
 +        return;
 +      }
 +      const sel = this.win.getSelection();
 +      if (!sel) {
++        return;
++      }
++      if (pos.node === drag.fixedNode && pos.offset === drag.fixedOffset) {
++        // Dragging the moving end onto the fixed one would collapse the
++        // selection, which hides the carets and kills the drag. Keep the
++        // previous non-empty selection instead.
 +        return;
 +      }
 +      if (drag.kind === "start") {
@@ -407,29 +482,93 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
 +      return;
 +    }
 +    this.drag = null;
++    this._detachDragListeners();
 +    try {
 +      drag.wrap.releasePointerCapture(e.pointerId);
 +    } catch (err) {}
++    if (this.pendingHide) {
++      this.hide();
++      return;
++    }
 +    this.reposition();
 +  }
 +
 +  _caretAt(x, y) {
 +    const doc = this.doc;
++    const host = this.host;
++    // The capsules sit on top of the text next to the finger, and Gecko's
++    // caretPositionFromPoint hit-tests them as well (it ignores
++    // pointer-events:none), returning the overlay host element instead of a
++    // text position. Feeding that into setBaseAndExtent made the selection
++    // jump to the edge of the page. Take the measurement with the overlay
++    // hidden from hit testing, and only accept real text positions.
++    let prev = null;
++    if (host) {
++      try {
++        prev = host.style.getPropertyValue("visibility");
++        host.style.setProperty("visibility", "hidden", "important");
++      } catch (e) {}
++    }
 +    try {
-+      if (doc.caretPositionFromPoint) {
-+        const pos = doc.caretPositionFromPoint(x, y);
-+        if (pos && pos.offsetNode) {
-+          return { node: pos.offsetNode, offset: pos.offset };
-+        }
-+      }
-+      if (doc.caretRangeFromPoint) {
-+        const r = doc.caretRangeFromPoint(x, y);
++      const isText = n => n && n.nodeType === 3 && n.isConnected;
++      const probe = (px, py) => {
++        try {
++          if (doc.caretPositionFromPoint) {
++            const pos = doc.caretPositionFromPoint(px, py);
++            if (pos && isText(pos.offsetNode)) {
++              return { node: pos.offsetNode, offset: pos.offset };
++            }
++          }
++        } catch (e) {}
++        try {
++          if (doc.caretRangeFromPoint) {
++            const r = doc.caretRangeFromPoint(px, py);
++            if (r && isText(r.startContainer)) {
++              return { node: r.startContainer, offset: r.startOffset };
++            }
++          }
++        } catch (e) {}
++        return null;
++      };
++      // A point exactly on the left/right edge of a line box resolves to the
++      // block element rather than text; nudge inward a little to find one.
++      const nudges = [
++        [0, 0],
++        [-1, 0],
++        [1, 0],
++        [-3, 0],
++        [3, 0],
++        [-6, 0],
++        [6, 0],
++        [-10, 0],
++        [10, 0],
++        [0, -4],
++        [0, 4],
++        [-16, 0],
++        [16, 0],
++        [0, -10],
++        [0, 10],
++        [-24, 0],
++        [24, 0],
++      ];
++      for (const [ox, oy] of nudges) {
++        const r = probe(x + ox, y + oy);
 +        if (r) {
-+          return { node: r.startContainer, offset: r.startOffset };
++          return r;
 +        }
 +      }
-+    } catch (err) {}
-+    return null;
++      return null;
++    } finally {
++      if (host) {
++        try {
++          host.style.setProperty(
++            "visibility",
++            prev === null || prev === "" ? "visible" : prev,
++            "important"
++          );
++        } catch (e) {}
++      }
++    }
 +  }
 +}
 +
@@ -437,7 +576,7 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
  // Dispatches GeckoView:ShowSelectionAction and GeckoView:HideSelectionAction to
  // the GeckoSession on accessible caret changes.
  export class SelectionActionDelegateChild extends GeckoViewActorChild {
-@@ -271,6 +693,26 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -271,6 +832,26 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
     * Receive and act on AccessibleCarets caret state-change
     * (mozcaretstatechanged and pagehide) events.
     */
@@ -464,7 +603,7 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
    handleEvent(aEvent) {
      if (aEvent.type === "pagehide" || aEvent.type === "deactivate") {
        // Hide any selection actions on page hide or deactivate.
-@@ -309,6 +751,62 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -309,6 +890,62 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
  
      debug`handleEvent: ${reason}`;
  
@@ -527,7 +666,7 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
      if (this._magnifierEnabled) {
        this._handleMagnifier(aEvent);
      }
-@@ -325,10 +823,10 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -325,10 +962,10 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
          action.predicate.call(this, aEvent)
        );
  
@@ -540,7 +679,7 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
          }
          const win = aEvent.target.documentGlobal || aEvent.target;
          const rect = win.windowUtils.toScreenRect(
-@@ -337,11 +835,25 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -337,11 +974,25 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
            boundingRect.width,
            boundingRect.height
          );
@@ -570,7 +709,7 @@ index 6d21d73630db8e0cac89b51e108dae05c99dd826..983852eb43f87adf633f87d7bfb66282
          };
        })();
  
-@@ -353,6 +865,7 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -353,6 +1004,7 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
          password,
          selection: password ? "" : aEvent.selectedTextContent,
          screenRect,
