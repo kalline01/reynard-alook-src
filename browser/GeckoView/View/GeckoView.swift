@@ -94,7 +94,6 @@ public class GeckoView: UIView {
         ])
         
         GeckoTextSelectionSync.install(on: engineView)
-        GeckoTextSelectionSync.attachHUD(to: self)
         
         setNeedsLayout()
         layoutIfNeeded()
@@ -107,8 +106,6 @@ public class GeckoView: UIView {
 /// is redrawn at the new position immediately instead of staying behind.
 final class GeckoTextSelectionSync {
     private static var installedClass: AnyClass?
-    private static weak var hudLabel: UILabel?
-    private static var hudHideWorkItem: DispatchWorkItem?
     private static var pendingViews = NSHashTable<UIView>.weakObjects()
     private static var moveLeftCount = 0
     private static var moveRightCount = 0
@@ -160,7 +157,6 @@ final class GeckoTextSelectionSync {
                 if let targetView = target as? UIView {
                     scheduleResync(targetView)
                 }
-                showHUD()
                 return result?.takeUnretainedValue()
             }
             method_setImplementation(method, imp_implementationWithBlock(unsafeBitCast(block, to: AnyObject.self)))
@@ -176,7 +172,6 @@ final class GeckoTextSelectionSync {
                 if let targetView = target as? UIView {
                     scheduleResync(targetView)
                 }
-                showHUD()
             }
             method_setImplementation(method, imp_implementationWithBlock(unsafeBitCast(block, to: AnyObject.self)))
         }
@@ -239,15 +234,13 @@ final class GeckoTextSelectionSync {
             }
             if !selection.responds(to: setterSel) {
                 lastStatus = "stale-no-setter \(currentStart)-\(currentEnd) vs \(freshStart)-\(freshEnd)"
-                showHUD()
                 return
             }
             staleCount += 1
             lastStatus = "stale \(currentStart)-\(currentEnd) -> \(freshStart)-\(freshEnd)"
         } else if !selection.responds(to: setterSel) {
             lastStatus = "no-selection-range"
-            showHUD()
-            return
+                return
         }
 
         syncCount += 1
@@ -264,7 +257,6 @@ final class GeckoTextSelectionSync {
            let keyboard = classValue(keyboardClass, "activeInstance") {
             call(keyboard, "updateForChangedSelection")
         }
-        showHUD()
     }
 
     private static func textSelectionObject(_ assistant: NSObject) -> NSObject? {
@@ -306,56 +298,7 @@ final class GeckoTextSelectionSync {
         return fn(cls as AnyObject, sel)?.takeUnretainedValue() as? NSObject
     }
 
-    static func attachHUD(to host: UIView) {
-        if host.viewWithTag(0x5E1E) != nil { return }
-        let label = UILabel()
-        label.tag = 0x5E1E
-        label.font = UIFont.monospacedSystemFont(ofSize: 9, weight: .medium)
-        label.textColor = .white
-        label.backgroundColor = UIColor(white: 0.0, alpha: 0.62)
-        label.numberOfLines = 0
-        label.layer.cornerRadius = 5
-        label.layer.masksToBounds = true
-        label.isHidden = true
-        label.translatesAutoresizingMaskIntoConstraints = false
-        host.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 6),
-            label.topAnchor.constraint(equalTo: host.topAnchor, constant: 6),
-            label.widthAnchor.constraint(lessThanOrEqualToConstant: 260),
-        ])
-        hudLabel = label
-    }
-
-    private static func showHUD() {
-        guard let label = hudLabel else { return }
-        let line1 = "mvL \(moveLeftCount) mvR \(moveRightCount) set \(setSelectionCount) geo \(geometryCount)"
-        let line2 = "sync \(syncCount) stale \(staleCount) | \(lastStatus)"
-        presentHUD(" \(line1)\n \(line2) ", on: label)
-    }
-
-    /// Diagnostic overlay for the page selection state reported by Gecko
-    /// (`GeckoView:PageSelectionState`). `rect` is in widget device pixels.
+    /// Diagnostic overlay used during development; disabled for release builds.
     static func showPageSelectionState(_ state: PageSelectionState) {
-        guard let label = hudLabel else { return }
-        var text = " sel 0 \(state.reason) "
-        if state.active {
-            if let rect = state.clientRect {
-                text = " sel 1 \(state.reason) @\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height)) p\(Int(state.pressPoint.x)),\(Int(state.pressPoint.y)) "
-            } else {
-                text = " sel 1 \(state.reason) @- p\(Int(state.pressPoint.x)),\(Int(state.pressPoint.y)) "
-            }
-        }
-        presentHUD(text, on: label)
-    }
-
-    private static func presentHUD(_ text: String, on label: UILabel) {
-        label.text = text
-        label.isHidden = false
-        label.superview?.bringSubviewToFront(label)
-        hudHideWorkItem?.cancel()
-        let item = DispatchWorkItem { label.isHidden = true }
-        hudHideWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 9, execute: item)
     }
 }

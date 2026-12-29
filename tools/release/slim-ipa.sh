@@ -72,14 +72,32 @@ if [ -d "$FRAMEWORKS/dictionaries" ]; then
 	done
 fi
 
-# 4. Strip XUL's 1M+ symbols.
+# 4. Developer-only chrome: devtools (inspector / debugger UI backing the
+#    remote-debugging preference) and marionette (chrome/remote). Regular
+#    browsing never loads them. Their manifests stay so chrome registration
+#    does not error out.
+for dir in \
+	"$FRAMEWORKS/chrome/devtools" \
+	"$FRAMEWORKS/chrome/devtools-startup" \
+	"$FRAMEWORKS/chrome/remote"; do
+	rm -rf "$dir"
+done
+
+# 5. Command-line helper binaries that a consumer browser never runs.
+for bin in xpcshell certutil pk12util pingsender plugin-container \
+	dependentlibs.list.gtest EventArtifactDefinitions.json \
+	ScalarArtifactDefinitions.json; do
+	rm -f "$FRAMEWORKS/$bin"
+done
+
+# 6. Strip XUL's 1M+ symbols.
 XUL="$APP_PATH/Frameworks/XUL"
 if [ -f "$XUL" ]; then
 	xcrun strip -x "$XUL" 2>/dev/null || strip -x "$XUL" 2>/dev/null || echo "warning: strip failed for XUL"
 fi
 
 cd "$WORK_DIR"
-zip -q -r "$OUTPUT" Payload -x "._*" -x ".DS_Store" -x "__MACOSX/*"
+zip -q -9 -r "$OUTPUT" Payload -x "._*" -x ".DS_Store" -x "__MACOSX/*"
 
 echo "Wrote $OUTPUT"
 ls -lh "$OUTPUT"

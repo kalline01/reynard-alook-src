@@ -1,8 +1,9 @@
 diff --git a/widget/uikit/GeckoEditableSupport.mm b/widget/uikit/GeckoEditableSupport.mm
 new file mode 100644
+index 0000000000000000000000000000000000000000..e8873891fc773a1efbbd36f0fdb8644e9aa048c6
 --- /dev/null
 +++ b/widget/uikit/GeckoEditableSupport.mm
-@@ -0,0 +1,4502 @@
+@@ -0,0 +1,4675 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -195,6 +196,7 @@ new file mode 100644
 +@interface ChildView (Shared) <UITextInput,
 +                               UITextInputTokenizer,
 +                               UITextInteractionDelegate,
++                               UIGestureRecognizerDelegate,
 +                               UITextAutoscrolling>
 +- (void)setupTextInput;
 +- (void)teardownTextInput;
@@ -1809,6 +1811,19 @@ new file mode 100644
 +  mEditable.mReadOnlyTextInteraction.textInput = self;
 +  mEditable.mReadOnlyTextInteraction.delegate = self;
 +
++  // Dragging a selection handle from anywhere on its capsule (knob or stem),
++  // not only from the knob UIKit hit-tests.
++  UIPanGestureRecognizer* selectionHandleDragRecognizer =
++      [[UIPanGestureRecognizer alloc]
++          initWithTarget:self
++                  action:@selector(handleSelectionHandleDrag:)];
++  selectionHandleDragRecognizer.minimumNumberOfTouches = 1;
++  selectionHandleDragRecognizer.maximumNumberOfTouches = 1;
++  selectionHandleDragRecognizer.cancelsTouchesInView = YES;
++  selectionHandleDragRecognizer.delegate = self;
++  [self addGestureRecognizer:selectionHandleDragRecognizer];
++  mEditable.mSelectionHandleDragRecognizer = selectionHandleDragRecognizer;
++
 +  [self setupDragDropInteractions];
 +  [self updateTextInteractions];
 +
@@ -1831,6 +1846,16 @@ new file mode 100644
 +  [self teardownAutofill];
 +  [self textStyleMenuDidHide:nil];
 +  [self cancelAutoscroll];
++  if (mEditable.mSelectionHandleDragRecognizer) {
++    mEditable.mSelectionHandleDragRecognizer.delegate = nil;
++    [mEditable.mSelectionHandleDragRecognizer.view
++        removeGestureRecognizer:mEditable.mSelectionHandleDragRecognizer];
++    [mEditable.mSelectionHandleDragRecognizer release];
++    mEditable.mSelectionHandleDragRecognizer = nil;
++  }
++  [mEditable.mSelectionHandleDragFixedPosition release];
++  mEditable.mSelectionHandleDragFixedPosition = nil;
++  mEditable.mSelectionHandleDragActive = NO;
 +  [self teardownDragDropInteractions];
 +  [NSObject cancelPreviousPerformRequestsWithTarget:self];
 +  [mEditable.mTextInteractionAssistantDelegate detach];
@@ -4248,6 +4273,155 @@ new file mode 100644
 +  }
 +
 +  return mGeckoChild->GetInputContext().IsPasswordEditor();
++}
++
++// MARK: - Selection Handle Drag
++
++// Generous capsules around the two selection endpoints. The knob of a UIKit
++// text selection grabber sits on the line edge and its thin stem runs along
++// the line; neither is reliably hit-tested by UIKit outside the knob itself.
++static const CGFloat kSelectionHandleHorizontalSlop = 26.0;
++static const CGFloat kSelectionHandleVerticalSlop = 36.0;
++
++- (CGRect)selectionHandleDragRegionForPosition:(UITextPosition*)aPosition {
++  if (!aPosition) {
++    return CGRectNull;
++  }
++
++  CGRect caret = [self caretRectForPosition:aPosition];
++  if (CGRectIsNull(caret) || CGRectIsEmpty(caret)) {
++    return CGRectNull;
++  }
++
++  return CGRectInset(caret, -kSelectionHandleHorizontalSlop,
++                     -kSelectionHandleVerticalSlop);
++}
++
++- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer*)aGestureRecognizer {
++  if (aGestureRecognizer != mEditable.mSelectionHandleDragRecognizer) {
++    return YES;
++  }
++
++  if (![self isTextSelectable] || ![self hasSelection]) {
++    return NO;
++  }
++
++  UITextRange* range = self.selectedTextRange;
++  if (!range || range.empty) {
++    return NO;
++  }
++
++  const CGPoint point = [aGestureRecognizer locationInView:self];
++  const CGRect startRegion =
++      [self selectionHandleDragRegionForPosition:range.start];
++  const CGRect endRegion = [self selectionHandleDragRegionForPosition:range.end];
++  return (!CGRectIsNull(startRegion) &&
++          CGRectContainsPoint(startRegion, point)) ||
++         (!CGRectIsNull(endRegion) && CGRectContainsPoint(endRegion, point));
++}
++
++- (BOOL)gestureRecognizer:(UIGestureRecognizer*)aGestureRecognizer
++    shouldRecognizeSimultaneouslyWithGestureRecognizer:
++        (UIGestureRecognizer*)aOtherGestureRecognizer {
++  return aGestureRecognizer == mEditable.mSelectionHandleDragRecognizer ||
++         aOtherGestureRecognizer == mEditable.mSelectionHandleDragRecognizer;
++}
++
++- (void)cancelSelectionHandleDrag:(UIGestureRecognizer*)aGestureRecognizer {
++  mEditable.mSelectionHandleDragActive = NO;
++  [mEditable.mSelectionHandleDragFixedPosition release];
++  mEditable.mSelectionHandleDragFixedPosition = nil;
++  if (!mEditable.mSelectionHandleDragRecognizer) {
++    return;
++  }
++  // Toggling `enabled` drops this touch sequence from the recognizer.
++  aGestureRecognizer.enabled = NO;
++  aGestureRecognizer.enabled = YES;
++}
++
++- (void)applySelectionHandleDragToPoint:(CGPoint)aPoint {
++  UITextPosition* fixed = mEditable.mSelectionHandleDragFixedPosition;
++  if (!fixed) {
++    return;
++  }
++
++  UITextPosition* moving = [self closestPositionToPoint:aPoint];
++  if (!moving) {
++    return;
++  }
++
++  UITextPosition* from = moving;
++  UITextPosition* to = fixed;
++  if ([self comparePosition:moving toPosition:fixed] == NSOrderedDescending) {
++    from = fixed;
++    to = moving;
++  }
++
++  UITextRange* newRange = [self textRangeFromPosition:from toPosition:to];
++  if (newRange) {
++    self.selectedTextRange = newRange;
++  }
++}
++
++- (void)handleSelectionHandleDrag:(UIPanGestureRecognizer*)aGestureRecognizer {
++  if (aGestureRecognizer != mEditable.mSelectionHandleDragRecognizer) {
++    return;
++  }
++
++  switch (aGestureRecognizer.state) {
++    case UIGestureRecognizerStateBegan: {
++      UITextRange* range = self.selectedTextRange;
++      if (!range || range.empty) {
++        [self cancelSelectionHandleDrag:aGestureRecognizer];
++        return;
++      }
++
++      const CGPoint point = [aGestureRecognizer locationInView:self];
++      const CGRect startRegion =
++          [self selectionHandleDragRegionForPosition:range.start];
++      const CGRect endRegion =
++          [self selectionHandleDragRegionForPosition:range.end];
++      const BOOL inStart = !CGRectIsNull(startRegion) &&
++                           CGRectContainsPoint(startRegion, point);
++      const BOOL inEnd =
++          !CGRectIsNull(endRegion) && CGRectContainsPoint(endRegion, point);
++      if (!inStart && !inEnd) {
++        [self cancelSelectionHandleDrag:aGestureRecognizer];
++        return;
++      }
++
++      BOOL dragStart = inStart;
++      if (inStart && inEnd) {
++        const CGRect startCaret = [self caretRectForPosition:range.start];
++        const CGRect endCaret = [self caretRectForPosition:range.end];
++        dragStart = fabs(point.x - CGRectGetMidX(startCaret)) <=
++                    fabs(point.x - CGRectGetMidX(endCaret));
++      }
++
++      mEditable.mSelectionHandleDragStartSide = dragStart;
++      UITextPosition* fixed = dragStart ? range.end : range.start;
++      [mEditable.mSelectionHandleDragFixedPosition release];
++      mEditable.mSelectionHandleDragFixedPosition = [fixed retain];
++      mEditable.mSelectionHandleDragActive = YES;
++      [self applySelectionHandleDragToPoint:point];
++      break;
++    }
++    case UIGestureRecognizerStateChanged:
++      if (mEditable.mSelectionHandleDragActive) {
++        [self applySelectionHandleDragToPoint:
++                  [aGestureRecognizer locationInView:self]];
++      }
++      break;
++    case UIGestureRecognizerStateEnded:
++    case UIGestureRecognizerStateCancelled:
++    case UIGestureRecognizerStateFailed:
++      mEditable.mSelectionHandleDragActive = NO;
++      [mEditable.mSelectionHandleDragFixedPosition release];
++      mEditable.mSelectionHandleDragFixedPosition = nil;
++      break;
++    default:
++      break;
++  }
 +}
 +
 +@end

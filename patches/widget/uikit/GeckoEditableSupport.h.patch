@@ -1,9 +1,9 @@
 diff --git a/widget/uikit/GeckoEditableSupport.h b/widget/uikit/GeckoEditableSupport.h
 new file mode 100644
-index 000000000000..41fefecea683
+index 0000000000000000000000000000000000000000..fc47c1dfb73b10ed91e5614c42800397197ce0f0
 --- /dev/null
 +++ b/widget/uikit/GeckoEditableSupport.h
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,136 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -88,6 +88,11 @@ index 000000000000..41fefecea683
 +  BOOL mPreparingBackwardDeletionSelection;
 +  id mSelectionHandleSuppressionAssertion;
 +  UITextStorageDirection mSelectionAffinity;
++
++  UIPanGestureRecognizer* mSelectionHandleDragRecognizer;
++  UITextPosition* mSelectionHandleDragFixedPosition;
++  BOOL mSelectionHandleDragActive;
++  BOOL mSelectionHandleDragStartSide;
 +};
 +
 +// MARK: - Coordinate Conversion Utilities
