@@ -1,0 +1,101 @@
+diff --git a/security/manager/ssl/SSLServerCertVerification.cpp b/security/manager/ssl/SSLServerCertVerification.cpp
+index 39c59f42f777ef159cd9aa8eef25f7dcf2b96222..2db5bd050d82037563cc7023875d50fc605343e4 100644
+--- a/security/manager/ssl/SSLServerCertVerification.cpp
++++ b/security/manager/ssl/SSLServerCertVerification.cpp
+@@ -110,6 +110,11 @@
+ #include "sslerr.h"
+ #include "sslexp.h"
+ 
++#if defined(XP_IOS)
++#  include <CoreFoundation/CoreFoundation.h>
++#  include <Security/Security.h>
++#endif
++
+ extern mozilla::LazyLogModule gPIPNSSLog;
+ 
+ using namespace mozilla::pkix;
+@@ -708,6 +713,67 @@ static nsTArray<nsTArray<uint8_t>> CreateCertBytesArray(
+   return certsBytes;
+ }
+ 
++
++#if defined(XP_IOS)
++// Accept certificates that the iOS system trust store already trusts (for
++// example a user-installed root CA used by a local debugging proxy such as
++// ProxyPin), so this browser behaves like other iOS browsers that rely on the
++// system trust store.
++static bool IOSSystemTrustAcceptsChain(
++    const nsTArray<nsTArray<uint8_t>>& aPeerCertChain,
++    const nsACString& aHost) {
++  if (aPeerCertChain.IsEmpty() || aHost.IsEmpty()) {
++    return false;
++  }
++  CFMutableArrayRef certs = CFArrayCreateMutable(
++      kCFAllocatorDefault, aPeerCertChain.Length(), &kCFTypeArrayCallBacks);
++  if (!certs) {
++    return false;
++  }
++  for (const auto& der : aPeerCertChain) {
++    CFDataRef data =
++        CFDataCreate(kCFAllocatorDefault, der.Elements(), der.Length());
++    if (!data) {
++      continue;
++    }
++    SecCertificateRef cert =
++        SecCertificateCreateWithData(kCFAllocatorDefault, data);
++    CFRelease(data);
++    if (cert) {
++      CFArrayAppendValue(certs, cert);
++      CFRelease(cert);
++    }
++  }
++  bool trusted = false;
++  if (CFArrayGetCount(certs) > 0) {
++    CFStringRef host = CFStringCreateWithBytes(
++        kCFAllocatorDefault,
++        reinterpret_cast<const UInt8*>(aHost.BeginReading()), aHost.Length(),
++        kCFStringEncodingUTF8, false);
++    SecPolicyRef policy = SecPolicyCreateSSL(true, host);
++    if (policy) {
++      SecTrustRef trust = nullptr;
++      if (SecTrustCreateWithCertificates(certs, policy, &trust) ==
++              errSecSuccess &&
++          trust) {
++        CFErrorRef trustError = nullptr;
++        trusted = SecTrustEvaluateWithError(trust, &trustError);
++        if (trustError) {
++          CFRelease(trustError);
++        }
++        CFRelease(trust);
++      }
++      CFRelease(policy);
++    }
++    if (host) {
++      CFRelease(host);
++    }
++  }
++  CFRelease(certs);
++  return trusted;
++}
++#endif
++
+ /*static*/
+ SECStatus SSLServerCertVerificationJob::Dispatch(
+     uint64_t addrForLogging, void* aPinArg,
+@@ -815,6 +881,16 @@ SSLServerCertVerificationJob::Run() {
+       mAddrForLogging, mHostName, mPort, mOriginAttributes, cert, mTime, error,
+       overridableErrorCategory);
+ 
++#if defined(XP_IOS)
++  if (finalError != 0 && IOSSystemTrustAcceptsChain(mPeerCertChain, mHostName)) {
++    MOZ_LOG(gPIPNSSLog, LogLevel::Debug,
++            ("[0x%" PRIx64
++             "] certificate error accepted by iOS system trust",
++             mAddrForLogging));
++    finalError = 0;
++  }
++#endif
++
+   // NB: finalError may be 0 here, in which the connection will continue.
+   nsresult rv = mResultTask->Dispatch(
+       std::move(builtChainBytesArray), std::move(mPeerCertChain),
