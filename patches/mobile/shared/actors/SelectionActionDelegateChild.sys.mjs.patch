@@ -1,8 +1,16 @@
 diff --git a/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs b/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
-index 46cb150af4e2ad790338ebb2e4ae9868463af1a4..9c56f9968b43119963ee5e5d1c59dac2e74e37ee 100644
+index 6d21d73630db8e0cac89b51e108dae05c99dd826..9c56f9968b43119963ee5e5d1c59dac2e74e37ee 100644
 --- a/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
 +++ b/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
-@@ -272,6 +272,194 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -2,6 +2,7 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
+ import { GeckoViewActorChild } from "resource://gre/modules/GeckoViewActorChild.sys.mjs";
+ 
+ const MAGNIFIER_PREF = "layout.accessiblecaret.magnifier.enabled";
+@@ -271,6 +272,194 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
     * Receive and act on AccessibleCarets caret state-change
     * (mozcaretstatechanged and pagehide) events.
     */
@@ -197,10 +205,49 @@ index 46cb150af4e2ad790338ebb2e4ae9868463af1a4..9c56f9968b43119963ee5e5d1c59dac2
    handleEvent(aEvent) {
      if (aEvent.type === "pagehide" || aEvent.type === "deactivate") {
        // Hide any selection actions on page hide or deactivate.
-@@ -349,13 +537,17 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
-           bottom: widgetRect.bottom,
-         };
-       }
+@@ -309,6 +498,63 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+ 
+     debug`handleEvent: ${reason}`;
+ 
++    if (AppConstants.platform == "ios" && aEvent.selectionEditable) {
++      if (this._isActive) {
++        this._isActive = false;
++        this._previousMessage = "";
++        this.sendAsyncMessage("HideSelectionAction", {
++          reason: "visibilitychange",
++        });
++      }
++      this.sendAsyncMessage("GeckoView:PageSelectionState", {
++        active: false,
++        clientRect: null,
++        reason: "editable",
++        clientX: 0,
++        clientY: 0,
++      });
++      return;
++    }
++
++    if (AppConstants.platform == "ios") {
++      // Let the app know whether a non-editable page selection / caret is
++      // active, and where it is, so app-level gestures (e.g. swipe-to-go-back)
++      // can stay out of the way while the user drags selection handles.
++      let clientRect = null;
++      const boundingRect = aEvent.boundingClientRect;
++      if (boundingRect) {
++        const win = aEvent.target.documentGlobal || aEvent.target;
++        const widgetRect = win.windowUtils.toTopLevelWidgetRect(
++          boundingRect.left,
++          boundingRect.top,
++          boundingRect.width,
++          boundingRect.height
++        );
++        clientRect = {
++          left: widgetRect.left,
++          top: widgetRect.top,
++          right: widgetRect.right,
++          bottom: widgetRect.bottom,
++        };
++      }
 +      const selectionActive = !!(
 +        !aEvent.collapsed &&
 +        aEvent.selectionVisible &&
@@ -210,14 +257,66 @@ index 46cb150af4e2ad790338ebb2e4ae9868463af1a4..9c56f9968b43119963ee5e5d1c59dac2
 +      if (selectionActive) {
 +        this._ensurePageSelectionDragHandler();
 +      }
-       this.sendAsyncMessage("GeckoView:PageSelectionState", {
--        active: !!(
--          !aEvent.collapsed &&
--          aEvent.selectionVisible &&
--          aEvent.caretVisible &&
--          !aEvent.selectionEditable
--        ),
++      this.sendAsyncMessage("GeckoView:PageSelectionState", {
 +        active: selectionActive,
-         clientRect,
-         reason: String(aEvent.reason ?? ""),
-         clientX: Number(aEvent.clientX ?? 0),
++        clientRect,
++        reason: String(aEvent.reason ?? ""),
++        clientX: Number(aEvent.clientX ?? 0),
++        clientY: Number(aEvent.clientY ?? 0),
++      });
++    }
++
+     if (this._magnifierEnabled) {
+       this._handleMagnifier(aEvent);
+     }
+@@ -325,10 +571,10 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+         action.predicate.call(this, aEvent)
+       );
+ 
+-      const screenRect = (() => {
++      const { screenRect, clientRect } = (() => {
+         const boundingRect = aEvent.boundingClientRect;
+         if (!boundingRect) {
+-          return null;
++          return { screenRect: null, clientRect: null };
+         }
+         const win = aEvent.target.documentGlobal || aEvent.target;
+         const rect = win.windowUtils.toScreenRect(
+@@ -337,11 +583,25 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+           boundingRect.width,
+           boundingRect.height
+         );
++        const widgetRect = win.windowUtils.toTopLevelWidgetRect(
++          boundingRect.left,
++          boundingRect.top,
++          boundingRect.width,
++          boundingRect.height
++        );
+         return {
+-          left: rect.left,
+-          top: rect.top,
+-          right: rect.right,
+-          bottom: rect.bottom + this._accessiblecaretHeight,
++          screenRect: {
++            left: rect.left,
++            top: rect.top,
++            right: rect.right,
++            bottom: rect.bottom + this._accessiblecaretHeight,
++          },
++          clientRect: {
++            left: widgetRect.left,
++            top: widgetRect.top,
++            right: widgetRect.right,
++            bottom: widgetRect.bottom,
++          },
+         };
+       })();
+ 
+@@ -353,6 +613,7 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+         password,
+         selection: password ? "" : aEvent.selectedTextContent,
+         screenRect,
++        clientRect,
+         actions: actions.map(action => action.id),
+       };
+ 
