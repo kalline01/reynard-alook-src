@@ -1,5 +1,5 @@
 diff --git a/layout/base/AccessibleCaretManager.cpp b/layout/base/AccessibleCaretManager.cpp
-index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..de6e996102c68d5ded7efb7dfe9c50f433e27876 100644
+index 1b4d7ec..832a63c 100644
 --- a/layout/base/AccessibleCaretManager.cpp
 +++ b/layout/base/AccessibleCaretManager.cpp
 @@ -259,6 +259,9 @@ void AccessibleCaretManager::UpdateCaretsForCursorMode(
@@ -54,112 +54,71 @@ index 1b4d7ec83861e5a5436dac96a0bdf1dd26f8a7aa..de6e996102c68d5ded7efb7dfe9c50f4
    }
  
    if (!aHints.contains(UpdateCaretsHint::DispatchNoEvent) && !mActiveCaret) {
-@@ -553,15 +559,69 @@ void AccessibleCaretManager::ProvideHapticFeedback(
- 
- nsresult AccessibleCaretManager::PressCaret(const nsPoint& aPoint,
-                                             EventClassID aEventClass) {
--  nsresult rv = NS_ERROR_FAILURE;
--
+@@ -558,12 +564,54 @@ nsresult AccessibleCaretManager::PressCaret(const nsPoint& aPoint,
    MOZ_ASSERT(aEventClass == eMouseEventClass || aEventClass == eTouchEventClass,
               "Unexpected event class!");
  
 -  if (mCarets.GetFirst()->Contains(aPoint, TouchArea::CaretImage)) {
-+#ifdef XP_IOS
-+  // On iOS the visible selection handles are drawn and dragged by the
-+  // page-level overlay in SelectionActionDelegateChild (a content-DOM
-+  // capsule around each handle). Never consume or grab touches here, so the
-+  // events reach that overlay (and the page) untouched. Long-press selection
-+  // and caret state notifications keep working through the same event hub.
-+  (void)aPoint;
-+  (void)aEventClass;
-+  return NS_ERROR_FAILURE;
-+#else
-+  nsresult rv = NS_ERROR_FAILURE;
-+
-+  auto pressScore = [&](const AccessibleCaret* aCaret)
-+      -> std::pair<double, double> {
+-    mActiveCaret = mCarets.GetFirst();
+-    SetSelectionDirection(eDirPrevious);
+-  } else if (mCarets.GetSecond()->Contains(aPoint, TouchArea::CaretImage)) {
+-    mActiveCaret = mCarets.GetSecond();
+-    SetSelectionDirection(eDirNext);
++  // Accept a press anywhere on the visible handle, not just wherever the
++  // caret image element happens to be laid out: the knob, the stem drawn on
++  // the text line and a finger-sized margin around the caret's line box all
++  // belong to the handle. The geometry is taken from the imaginary caret
++  // rect (the line box at the caret position), which is independent of how
++  // the shadow DOM shapes are laid out by CSS.
++  auto inHandle = [&](const AccessibleCaret* aCaret, double* aDist2) -> bool {
 +    if (!aCaret->IsVisuallyVisible()) {
-+      return {1e30, 1e30};
++      return false;
++    }
++    if (aCaret->Contains(aPoint, TouchArea::Full) ||
++        aCaret->Contains(aPoint, TouchArea::CaretImage)) {
++      *aDist2 = 0.0;
++      return true;
 +    }
 +    const nsRect& caretRect = aCaret->GetImaginaryCaretRect();
-+    const double lineDx =
-+        double(aPoint.x) - double(caretRect.x + caretRect.width / 2);
-+    if (aCaret->Contains(aPoint, TouchArea::Full)) {
-+      return {0.0, lineDx * lineDx};
-+    }
 +    if (caretRect.IsEmpty()) {
-+      return {1e30, 1e30};
++      return false;
 +    }
-+    const nscoord kSlop = 22 * 60;
-+    const nscoord kKnobDrop = 30 * 60;
++    const nscoord kSlop = 24 * 60;     // 24 CSS px around the line box
++    const nscoord kKnobDrop = 32 * 60; // knob hanging below the line
 +    nsRect target(caretRect.x - kSlop, caretRect.y - kSlop,
 +                  caretRect.width + 2 * kSlop,
 +                  caretRect.height + 2 * kSlop + kKnobDrop);
-+    double dx = 0.0;
-+    double dy = 0.0;
-+    if (aPoint.x < target.x) {
-+      dx = double(target.x - aPoint.x);
-+    } else if (aPoint.x > target.XMost()) {
-+      dx = double(aPoint.x - target.XMost());
++    if (!target.Contains(aPoint)) {
++      return false;
 +    }
-+    if (aPoint.y < target.y) {
-+      dy = double(target.y - aPoint.y);
-+    } else if (aPoint.y > target.YMost()) {
-+      dy = double(aPoint.y - target.YMost());
-+    }
-+    return {dx * dx + dy * dy, lineDx * lineDx};
++    // When both handles are near the press, prefer the closer one.
++    const double cx = double(caretRect.x) + double(caretRect.width) / 2.0;
++    const double cy = double(caretRect.y) + double(caretRect.height) / 2.0;
++    const double dx = double(aPoint.x) - cx;
++    const double dy = double(aPoint.y) - cy;
++    *aDist2 = dx * dx + dy * dy;
++    return true;
 +  };
 +
-+  const auto firstScore = pressScore(mCarets.GetFirst());
-+  const auto secondScore = pressScore(mCarets.GetSecond());
-+  if (firstScore.first == 0.0 || secondScore.first == 0.0) {
-+    if (firstScore <= secondScore) {
++  double firstDist = 0.0;
++  double secondDist = 0.0;
++  const bool firstHit = inHandle(mCarets.GetFirst(), &firstDist);
++  const bool secondHit = inHandle(mCarets.GetSecond(), &secondDist);
++  if (firstHit || secondHit) {
++    if (firstHit && (!secondHit || firstDist <= secondDist)) {
 +      mActiveCaret = mCarets.GetFirst();
 +      SetSelectionDirection(eDirPrevious);
 +    } else {
 +      mActiveCaret = mCarets.GetSecond();
 +      SetSelectionDirection(eDirNext);
 +    }
-+  } else if (firstScore < secondScore) {
-     mActiveCaret = mCarets.GetFirst();
-     SetSelectionDirection(eDirPrevious);
--  } else if (mCarets.GetSecond()->Contains(aPoint, TouchArea::CaretImage)) {
-+  } else {
-     mActiveCaret = mCarets.GetSecond();
-     SetSelectionDirection(eDirNext);
-   }
-@@ -575,6 +635,7 @@ nsresult AccessibleCaretManager::PressCaret(const nsPoint& aPoint,
    }
  
-   return rv;
-+#endif
- }
- 
- nsresult AccessibleCaretManager::DragCaret(const nsPoint& aPoint) {
-@@ -629,6 +690,27 @@ static EnumSet<nsLayoutUtils::FrameForPointOption> GetHitTestOptions() {
+   if (mActiveCaret) {
+@@ -629,6 +677,7 @@ static EnumSet<nsLayoutUtils::FrameForPointOption> GetHitTestOptions() {
  }
  
  nsresult AccessibleCaretManager::SelectWordOrShortcut(const nsPoint& aPoint) {
-+#ifdef XP_IOS
-+  // The selection handles are page-level elements owned by
-+  // SelectionActionDelegateChild; a long press on them must not replace the
-+  // selection that they are dragging.
-+  if (mPresShell) {
-+    if (nsIFrame* rootFrame = mPresShell->GetRootFrame()) {
-+      if (nsIFrame* hitFrame = nsLayoutUtils::GetFrameForPoint(
-+              RelativeTo{rootFrame}, aPoint, GetHitTestOptions())) {
-+        RefPtr<nsAtom> handleAttr = NS_Atomize(u"data-gecko-selection-handles");
-+        for (nsIContent* content = hitFrame->GetContent(); content;
-+             content = content->GetFlattenedTreeParent()) {
-+          if (content->IsElement() &&
-+              content->AsElement()->HasAttr(handleAttr)) {
-+            return NS_OK;
-+          }
-+        }
-+      }
-+    }
-+  }
-+#endif
 +
    // If the long-tap is landing on a pre-existing selection, don't replace
    // it with a new one. Instead just return and let the context menu pop up

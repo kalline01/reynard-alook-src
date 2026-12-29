@@ -1,31 +1,23 @@
 diff --git a/layout/style/res/accessiblecaret.css b/layout/style/res/accessiblecaret.css
-index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..791b8e085be68ca6f7dbd31a924cab90260f5d53 100644
+index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..00152f59a14e94386cb0e91362d6238f9e71df22 100644
 --- a/layout/style/res/accessiblecaret.css
 +++ b/layout/style/res/accessiblecaret.css
-@@ -2,95 +2,31 @@
-  * License, v. 2.0. If a copy of the MPL was not distributed with this
-  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
- 
-+/* On iOS the visible selection handles are drawn by the page-level overlay in
-+ * SelectionActionDelegateChild. The engine carets stay active (long-press
-+ * selection, caret state events) but are invisible and transparent to touches
-+ * so the overlay owns the whole handle area. */
+@@ -5,9 +5,13 @@
  :host {
--  /* Add transition effect to make caret size changing smoother. */
--  transition-property: width, height, margin-left;
+   /* Add transition effect to make caret size changing smoother. */
+   transition-property: width, height, margin-left;
 -
    position: absolute;
    z-index: 2147483647;
-+  opacity: 0 !important;
-+  pointer-events: none !important;
++  overflow: visible;
++  --accessiblecaret-color: #0077e0;
++  --accessiblecaret-knob-size: 16px;
++  --accessiblecaret-hit-target-size: 28px;
++  --accessiblecaret-stem-width: 2px;
  }
  
  :host(.none) {
--  display: none;
-+  opacity: 0;
- }
- 
- :host(.hidden) {
+@@ -18,79 +22,57 @@
    visibility: hidden;
  }
  
@@ -33,14 +25,24 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..791b8e085be68ca6f7dbd31a924cab90
 +  opacity: 0;
 +}
 +
++:host(.hidden-for-native-selection) > #image,
++:host(.hidden-for-native-selection) > #text-overlay {
++  width: 0 !important;
++  height: 0 !important;
++  margin: 0 !important;
++  padding: 0 !important;
++  opacity: 0;
++}
++
  #image,
  #text-overlay {
-   width: 100%;
+-  width: 100%;
 -
--  /* Override this property in moz-custom-content-container to make dummy touch
--   * listener work. */
--  pointer-events: auto;
--
+   /* Override this property in moz-custom-content-container to make dummy touch
+    * listener work. */
+   pointer-events: auto;
++}
+ 
 -  @media (-moz-platform: android) {
 -    /* border: 0.1px solid red; */ /* Uncomment border to see the touch target. */
 -    padding-left: 59%; /* Enlarge the touch area. ((48-22)/2)px / 22px ~= 59% */
@@ -61,12 +63,38 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..791b8e085be68ca6f7dbd31a924cab90
 -      margin-left: -12%;
 -    }
 -  }
--}
--
--#image {
++#text-overlay {
++  width: 100%;
++  position: relative;
++  background-image: linear-gradient(
++    var(--accessiblecaret-color),
++    var(--accessiblecaret-color)
++  );
++  background-repeat: no-repeat;
++  background-position: center;
++  background-size: var(--accessiblecaret-stem-width) 100%;
+ }
+ 
+ #image {
 -  background-position: center top;
 -  background-size: 100%;
--  background-repeat: no-repeat;
++  position: absolute;
++  /* Gecko's AccessibleCaret::Contains() hit-tests the layout rect of #image,
++   * so the touch target (28px) and the visible knob (16px, centered inside
++   * it) are centered on the caret point with layout offsets. Both selection
++   * handles hang below the line like the system text selection handles;
++   * keeping the start ("left") knob below the line also keeps it clear of
++   * the callout menu the app shows above the selection. */
++  left: calc(50% - var(--accessiblecaret-hit-target-size) / 2);
++  top: calc(100% - (var(--accessiblecaret-hit-target-size) - var(--accessiblecaret-knob-size)) / 2);
++  width: var(--accessiblecaret-hit-target-size) !important;
++  height: var(--accessiblecaret-hit-target-size) !important;
++  background-image: radial-gradient(
++    circle,
++    var(--accessiblecaret-color) 0 62%,
++    transparent 63%
++  );
+   background-repeat: no-repeat;
 -  background-origin: content-box;
 -
 -  @media (-moz-platform: android) {
@@ -108,5 +136,7 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..791b8e085be68ca6f7dbd31a924cab90
 -      background-image: url("resource://gre-resources/accessiblecaret-tilt-right.svg");
 -    }
 -  }
-+  pointer-events: none !important;
++  background-position: center;
++  background-size: var(--accessiblecaret-knob-size)
++    var(--accessiblecaret-knob-size);
  }
