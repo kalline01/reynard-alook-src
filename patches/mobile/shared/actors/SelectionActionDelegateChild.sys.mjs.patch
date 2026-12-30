@@ -1,8 +1,16 @@
 diff --git a/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs b/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
-index 9c56f99..d70600e 100644
+index 6d21d73..d70600e 100644
 --- a/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
 +++ b/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
-@@ -139,8 +139,128 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -2,6 +2,7 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
+ import { GeckoViewActorChild } from "resource://gre/modules/GeckoViewActorChild.sys.mjs";
+ 
+ const MAGNIFIER_PREF = "layout.accessiblecaret.magnifier.enabled";
+@@ -138,8 +139,128 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
      switch (name) {
        case "ExecuteSelectionAction": {
          this._actionCallback(data);
@@ -56,7 +64,7 @@ index 9c56f99..d70600e 100644
 +      }
 +      if (src.startsWith("data:") && src.length > 1500000) {
 +        return;
-       }
++      }
 +      const w = Math.round(width || 0);
 +      const h = Math.round(height || 0);
 +      if (w > 0 && h > 0 && w < 48 && h < 48) {
@@ -76,7 +84,7 @@ index 9c56f99..d70600e 100644
 +      imgs = doc.images ? Array.from(doc.images) : [];
 +    } catch (e) {
 +      imgs = [];
-     }
++    }
 +
 +    for (const img of imgs) {
 +      let current = "";
@@ -124,10 +132,320 @@ index 9c56f99..d70600e 100644
 +      push(source, alt, w, h);
 +      if (images.length >= 200) {
 +        break;
-+      }
-+    }
+       }
+     }
 +
 +    return images;
    }
  
    _performPaste() {
+@@ -271,6 +392,194 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+    * Receive and act on AccessibleCarets caret state-change
+    * (mozcaretstatechanged and pagehide) events.
+    */
++  // iOS: the AccessibleCaret handles' built-in press target is tiny, so add
++  // a page-level fallback: while a page text selection is active, a touch
++  // that starts on either handle column (knob + stem + a finger margin) and
++  // moves drags that side of the DOM selection directly. When the engine's
++  // own caret hit test succeeds it consumes the touch before the page sees
++  // it, so this handler is simply skipped for those touches.
++  _ensurePageSelectionDragHandler() {
++    let win;
++    try {
++      win = this.contentWindow;
++    } catch (e) {
++      return;
++    }
++    if (!win || win === this._psDragWindow) {
++      return;
++    }
++    this._psDragWindow = win;
++    const EDGE = 30;
++    let drag = null;
++
++    const getInfo = () => {
++      const sel = win.getSelection();
++      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
++        return null;
++      }
++      return { sel, range: sel.getRangeAt(0) };
++    };
++
++    const handleKindAt = (range, x, y) => {
++      const all = Array.from(range.getClientRects()).filter(
++        r => r.width > 0 || r.height > 0
++      );
++      if (!all.length) {
++        return null;
++      }
++      let first = all[0];
++      let last = all[0];
++      for (const r of all) {
++        if (
++          r.top < first.top - 1 ||
++          (Math.abs(r.top - first.top) <= 1 && r.left < first.left)
++        ) {
++          first = r;
++        }
++        if (
++          r.bottom > last.bottom + 1 ||
++          (Math.abs(r.bottom - last.bottom) <= 1 && r.right > last.right)
++        ) {
++          last = r;
++        }
++      }
++      const startHit =
++        Math.abs(x - first.left) <= EDGE &&
++        y >= first.top - EDGE &&
++        y <= first.bottom + EDGE;
++      const endHit =
++        Math.abs(x - last.right) <= EDGE &&
++        y >= last.top - EDGE &&
++        y <= last.bottom + EDGE;
++      if (startHit && endHit) {
++        const ds = Math.hypot(x - first.left, y - (first.top + first.bottom) / 2);
++        const de = Math.hypot(x - last.right, y - (last.top + last.bottom) / 2);
++        return ds <= de ? "start" : "end";
++      }
++      if (startHit) {
++        return "start";
++      }
++      if (endHit) {
++        return "end";
++      }
++      return null;
++    };
++
++    const caretAt = (x, y) => {
++      const doc = win.document;
++      try {
++        if (doc.caretPositionFromPoint) {
++          const pos = doc.caretPositionFromPoint(x, y);
++          if (pos && pos.offsetNode) {
++            return { node: pos.offsetNode, offset: pos.offset };
++          }
++        }
++        if (doc.caretRangeFromPoint) {
++          const r = doc.caretRangeFromPoint(x, y);
++          if (r) {
++            return { node: r.startContainer, offset: r.startOffset };
++          }
++        }
++      } catch (e) {}
++      return null;
++    };
++
++    const onStart = ev => {
++      drag = null;
++      try {
++        if (ev.touches.length !== 1) {
++          return;
++        }
++        const info = getInfo();
++        if (!info) {
++          return;
++        }
++        const t = ev.touches[0];
++        const kind = handleKindAt(info.range, t.clientX, t.clientY);
++        if (!kind) {
++          return;
++        }
++        drag = {
++          kind,
++          touchId: t.identifier,
++          fixedNode:
++            kind === "start"
++              ? info.range.endContainer
++              : info.range.startContainer,
++          fixedOffset:
++            kind === "start"
++              ? info.range.endOffset
++              : info.range.startOffset,
++        };
++        try {
++          ev.preventDefault();
++        } catch (e) {}
++      } catch (e) {
++        drag = null;
++      }
++    };
++
++    const onMove = ev => {
++      if (!drag) {
++        return;
++      }
++      try {
++        let touch = null;
++        for (const t of ev.touches) {
++          if (t.identifier === drag.touchId) {
++            touch = t;
++            break;
++          }
++        }
++        if (!touch) {
++          return;
++        }
++        ev.preventDefault();
++        const pos = caretAt(touch.clientX, touch.clientY);
++        if (!pos || !win.document.contains(pos.node)) {
++          return;
++        }
++        const sel = win.getSelection();
++        if (!sel) {
++          return;
++        }
++        if (drag.kind === "start") {
++          sel.setBaseAndExtent(
++            pos.node,
++            pos.offset,
++            drag.fixedNode,
++            drag.fixedOffset
++          );
++        } else {
++          sel.setBaseAndExtent(
++            drag.fixedNode,
++            drag.fixedOffset,
++            pos.node,
++            pos.offset
++          );
++        }
++      } catch (e) {}
++    };
++
++    const onEnd = () => {
++      drag = null;
++    };
++
++    win.addEventListener("touchstart", onStart, {
++      capture: true,
++      passive: false,
++    });
++    win.addEventListener("touchmove", onMove, {
++      capture: true,
++      passive: false,
++    });
++    win.addEventListener("touchend", onEnd, { capture: true, passive: true });
++    win.addEventListener("touchcancel", onEnd, {
++      capture: true,
++      passive: true,
++    });
++  }
++
+   handleEvent(aEvent) {
+     if (aEvent.type === "pagehide" || aEvent.type === "deactivate") {
+       // Hide any selection actions on page hide or deactivate.
+@@ -309,6 +618,63 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+ 
+     debug`handleEvent: ${reason}`;
+ 
++    if (AppConstants.platform == "ios" && aEvent.selectionEditable) {
++      if (this._isActive) {
++        this._isActive = false;
++        this._previousMessage = "";
++        this.sendAsyncMessage("HideSelectionAction", {
++          reason: "visibilitychange",
++        });
++      }
++      this.sendAsyncMessage("GeckoView:PageSelectionState", {
++        active: false,
++        clientRect: null,
++        reason: "editable",
++        clientX: 0,
++        clientY: 0,
++      });
++      return;
++    }
++
++    if (AppConstants.platform == "ios") {
++      // Let the app know whether a non-editable page selection / caret is
++      // active, and where it is, so app-level gestures (e.g. swipe-to-go-back)
++      // can stay out of the way while the user drags selection handles.
++      let clientRect = null;
++      const boundingRect = aEvent.boundingClientRect;
++      if (boundingRect) {
++        const win = aEvent.target.documentGlobal || aEvent.target;
++        const widgetRect = win.windowUtils.toTopLevelWidgetRect(
++          boundingRect.left,
++          boundingRect.top,
++          boundingRect.width,
++          boundingRect.height
++        );
++        clientRect = {
++          left: widgetRect.left,
++          top: widgetRect.top,
++          right: widgetRect.right,
++          bottom: widgetRect.bottom,
++        };
++      }
++      const selectionActive = !!(
++        !aEvent.collapsed &&
++        aEvent.selectionVisible &&
++        aEvent.caretVisible &&
++        !aEvent.selectionEditable
++      );
++      if (selectionActive) {
++        this._ensurePageSelectionDragHandler();
++      }
++      this.sendAsyncMessage("GeckoView:PageSelectionState", {
++        active: selectionActive,
++        clientRect,
++        reason: String(aEvent.reason ?? ""),
++        clientX: Number(aEvent.clientX ?? 0),
++        clientY: Number(aEvent.clientY ?? 0),
++      });
++    }
++
+     if (this._magnifierEnabled) {
+       this._handleMagnifier(aEvent);
+     }
+@@ -325,10 +691,10 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+         action.predicate.call(this, aEvent)
+       );
+ 
+-      const screenRect = (() => {
++      const { screenRect, clientRect } = (() => {
+         const boundingRect = aEvent.boundingClientRect;
+         if (!boundingRect) {
+-          return null;
++          return { screenRect: null, clientRect: null };
+         }
+         const win = aEvent.target.documentGlobal || aEvent.target;
+         const rect = win.windowUtils.toScreenRect(
+@@ -337,11 +703,25 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+           boundingRect.width,
+           boundingRect.height
+         );
++        const widgetRect = win.windowUtils.toTopLevelWidgetRect(
++          boundingRect.left,
++          boundingRect.top,
++          boundingRect.width,
++          boundingRect.height
++        );
+         return {
+-          left: rect.left,
+-          top: rect.top,
+-          right: rect.right,
+-          bottom: rect.bottom + this._accessiblecaretHeight,
++          screenRect: {
++            left: rect.left,
++            top: rect.top,
++            right: rect.right,
++            bottom: rect.bottom + this._accessiblecaretHeight,
++          },
++          clientRect: {
++            left: widgetRect.left,
++            top: widgetRect.top,
++            right: widgetRect.right,
++            bottom: widgetRect.bottom,
++          },
+         };
+       })();
+ 
+@@ -353,6 +733,7 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+         password,
+         selection: password ? "" : aEvent.selectedTextContent,
+         screenRect,
++        clientRect,
+         actions: actions.map(action => action.id),
+       };
+ 
