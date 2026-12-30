@@ -235,7 +235,7 @@ final class WebImagesViewController: UIViewController {
         timeoutWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: workItem)
         
-        tab.session.collectPageImages(requestId: requestId)
+        sourceTab.session.collectPageImages(requestId: requestId)
     }
     
     private func finishScan() {
