@@ -18,7 +18,7 @@ final class WebImagesViewController: UIViewController {
         var selected = false
     }
     
-    private let tab: Tab
+    private let sourceTab: Tab
     private let requestId = UUID().uuidString
     private var items: [Item] = []
     private var hasReceivedResult = false
@@ -47,7 +47,7 @@ final class WebImagesViewController: UIViewController {
     private let saveButton = UIButton(type: .system)
     
     init(tab: Tab) {
-        self.tab = tab
+        self.sourceTab = tab
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -63,7 +63,7 @@ final class WebImagesViewController: UIViewController {
         configureCollectionView()
         configureBottomBar()
         configureLoadingState()
-        tab.session.pageImagesDelegate = self
+        sourceTab.session.pageImagesDelegate = self
         startScan()
     }
     
@@ -71,8 +71,8 @@ final class WebImagesViewController: UIViewController {
         super.viewWillDisappear(animated)
         if isBeingDismissed || isMovingFromParent {
             timeoutWorkItem?.cancel()
-            if tab.session.pageImagesDelegate === self {
-                tab.session.pageImagesDelegate = nil
+            if sourceTab.session.pageImagesDelegate === self {
+                sourceTab.session.pageImagesDelegate = nil
             }
         }
     }
@@ -281,7 +281,7 @@ final class WebImagesViewController: UIViewController {
         isSaving = true
         updateBottomBar()
         
-        let tab = self.tab
+        let sourceTab = self.sourceTab
         Task { [weak self] in
             let authorized = await WebImagesViewController.requestPhotoAddAuthorization()
             guard authorized else {
@@ -298,7 +298,7 @@ final class WebImagesViewController: UIViewController {
                 if let cachedImage {
                     image = cachedImage
                 } else {
-                    image = await ImagePreviewLoader.image(from: url, in: tab)
+                    image = await ImagePreviewLoader.image(from: url, in: sourceTab)
                 }
                 guard let image else {
                     failed += 1
@@ -471,9 +471,9 @@ extension WebImagesViewController: UICollectionViewDataSource, UICollectionViewD
         }
         items[index].isLoading = true
         let url = items[index].url
-        let tab = self.tab
+        let sourceTab = self.sourceTab
         Task { [weak self] in
-            let image = await ImagePreviewLoader.image(from: url, in: tab)
+            let image = await ImagePreviewLoader.image(from: url, in: sourceTab)
             await MainActor.run {
                 guard let self, self.items.indices.contains(index), self.items[index].url == url else {
                     return
