@@ -124,6 +124,18 @@ extension BrowserViewController {
             )
         )
         
+        items.append(
+            BottomMenuViewController.Item(
+                kind: .webImages,
+                title: NSLocalizedString("Web Images", comment: ""),
+                symbolName: "photo.on.rectangle.angled",
+                isEnabled: hasPage,
+                handler: { [weak self] in
+                    self?.presentWebImagesPanel()
+                }
+            )
+        )
+        
         // Page 2
         
         items.append(
@@ -364,6 +376,16 @@ extension BrowserViewController {
         }
         let tab = tabManager.createTab(selecting: true, target: .afterSelected)
         tabManager.browse(to: translateURL.absoluteString, in: tab)
+    }
+    
+    func presentWebImagesPanel() {
+        guard let tab = tabManager.selectedTab,
+              let urlString = tab.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              URL(string: urlString)?.host != nil else {
+            return
+        }
+        let controller = WebImagesViewController(tab: tab)
+        presentContentModal(controller)
     }
     
     func presentSettingsStandalone() {

@@ -1,9 +1,9 @@
 diff --git a/widget/uikit/GeckoVideoFullscreenSupport.mm b/widget/uikit/GeckoVideoFullscreenSupport.mm
 new file mode 100644
-index 000000000000..cb4d19f77bd3
+index 000000000000..222222222222
 --- /dev/null
 +++ b/widget/uikit/GeckoVideoFullscreenSupport.mm
-@@ -0,0 +1,1169 @@
+@@ -0,0 +1,1738 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -14,11 +14,13 @@ index 000000000000..cb4d19f77bd3
 +#import "GeckoVideoFullscreenSupport.h"
 +
 +#import <AVKit/AVKit.h>
++#import <MediaPlayer/MediaPlayer.h>
 +#include <objc/message.h>
 +#include <objc/runtime.h>
 +
 +#include <algorithm>
 +#include <cmath>
++#include <math.h>
 +
 +#include "jsapi.h"
 +#include "mozilla/dom/ScriptSettings.h"
@@ -100,7 +102,68 @@ index 000000000000..cb4d19f77bd3
 +  GeckoVideoFullscreenStatePictureInPicture
 +};
 +
-+@interface GeckoVideoFullscreenSupport () <AVPlayerViewControllerDelegate>
++typedef NS_ENUM(NSInteger, GeckoVideoGesturePanMode) {
++  GeckoVideoGesturePanModeNone = 0,
++  GeckoVideoGesturePanModeBrightness,
++  GeckoVideoGesturePanModeVolume,
++  GeckoVideoGesturePanModeSeek
++};
++
++static NSString* GeckoVideoGesturePrefKey(NSString* name) {
++  return [NSString stringWithFormat:@"default.VideoSettings.%@", name];
++}
++
++static BOOL GeckoVideoGesturePrefBool(NSString* name, BOOL fallback) {
++  NSString* key = GeckoVideoGesturePrefKey(name);
++  id value = [[NSUserDefaults standardUserDefaults] objectForKey:key];
++  if (!value) {
++    return fallback;
++  }
++  return [[NSUserDefaults standardUserDefaults] boolForKey:key];
++}
++
++static double GeckoVideoGesturePrefDouble(NSString* name, double fallback) {
++  NSString* key = GeckoVideoGesturePrefKey(name);
++  id value = [[NSUserDefaults standardUserDefaults] objectForKey:key];
++  if (!value) {
++    return fallback;
++  }
++  double result = [[NSUserDefaults standardUserDefaults] doubleForKey:key];
++  return result > 0 ? result : fallback;
++}
++
++static NSInteger GeckoVideoGesturePrefInteger(NSString* name,
++                                              NSInteger fallback) {
++  NSString* key = GeckoVideoGesturePrefKey(name);
++  id value = [[NSUserDefaults standardUserDefaults] objectForKey:key];
++  if (!value) {
++    return fallback;
++  }
++  NSInteger result = [[NSUserDefaults standardUserDefaults] integerForKey:key];
++  return result > 0 ? result : fallback;
++}
++
++static BOOL GeckoVideoUsesChinese() {
++  NSString* language = [NSLocale preferredLanguages].firstObject;
++  return [language hasPrefix:@"zh"];
++}
++
++static NSString* GeckoVideoLocalizedText(NSString* chinese,
++                                         NSString* english) {
++  return GeckoVideoUsesChinese() ? chinese : english;
++}
++
++static NSString* GeckoVideoFormatTime(double time) {
++  long total = lround(fmax(0.0, time));
++  if (total >= 3600) {
++    return [NSString stringWithFormat:@"%ld:%02ld:%02ld", total / 3600,
++                                      (total % 3600) / 60, total % 60];
++  }
++  return [NSString stringWithFormat:@"%ld:%02ld", total / 60, total % 60];
++}
++
++@interface GeckoVideoFullscreenSupport () <AVPlayerViewControllerDelegate,
++                                           UIGestureRecognizerDelegate>
 +- (void)prepareWithData:(NSDictionary*)data;
 +- (void)enterWithState:(NSDictionary*)state;
 +- (void)updateWithState:(NSDictionary*)state;
@@ -112,6 +175,21 @@ index 000000000000..cb4d19f77bd3
 +- (void)seekToTime:(double)time;
 +- (void)setPlaybackRate:(double)rate;
 +- (void)setMuted:(BOOL)muted;
++- (void)installVideoGestures;
++- (void)cleanupVideoGestures;
++- (void)handleDoubleTap:(UITapGestureRecognizer*)recognizer;
++- (void)handlePan:(UIPanGestureRecognizer*)recognizer;
++- (void)handleLongPress:(UILongPressGestureRecognizer*)recognizer;
++- (void)showHUDWithSymbol:(NSString*)symbol
++                     text:(NSString*)text
++               hideAfter:(NSTimeInterval)delay;
++- (void)scheduleHideHUD:(NSTimeInterval)delay;
++- (void)hideHUD;
++- (UIView*)gestureHostView;
++- (void)buildHUDIfNeeded;
++- (void)endLongPressIfNeeded;
++- (UISlider*)findVolumeSliderInView:(UIView*)view;
++- (float)currentSystemVolume;
 +@end
 +
 +@interface GeckoAVPlayerController : NSObject
@@ -777,6 +855,29 @@ index 000000000000..cb4d19f77bd3
 +  UIView* mSnapshotView;
 +  GeckoVideoFullscreenState mState;
 +  BOOL mExitPending;
++
++  // Full-screen video gestures.
++  UITapGestureRecognizer* mDoubleTapRecognizer;
++  UIPanGestureRecognizer* mPanRecognizer;
++  UILongPressGestureRecognizer* mLongPressRecognizer;
++  MPVolumeView* mVolumeView;
++  UISlider* mVolumeSlider;
++  UIView* mHUDView;
++  UIImageView* mHUDIconView;
++  UILabel* mHUDLabel;
++  double mGestureCurrentTime;
++  double mGestureDuration;
++  double mGesturePlaybackRate;
++  BOOL mGestureHasState;
++  BOOL mLongPressActive;
++  double mSavedPlaybackRate;
++  GeckoVideoGesturePanMode mPanMode;
++  CGPoint mPanStartPoint;
++  double mPanStartTime;
++  double mPanTargetTime;
++  double mPanSeekSpan;
++  CGFloat mPanStartBrightness;
++  float mPanStartVolume;
 +}
 +
 +- (instancetype)initWithGeckoChild:(nsWindow*)geckoChild {
@@ -928,6 +1029,7 @@ index 000000000000..cb4d19f77bd3
 +  [rootViewController.view addSubview:mPlayerViewController.view];
 +  [mPlayerViewController didMoveToParentViewController:rootViewController];
 +  mWindow.hidden = NO;
++  [self installVideoGestures];
 +
 +  mFrameTarget = new VideoFrameTarget(mVideoLayer);
 +  [self startVideoFrames:video];
@@ -946,6 +1048,24 @@ index 000000000000..cb4d19f77bd3
 +}
 +
 +- (void)updateWithState:(NSDictionary*)state {
++  id currentValue = state[@"currentTime"];
++  if ([currentValue isKindOfClass:[NSNumber class]]) {
++    mGestureCurrentTime = [currentValue doubleValue];
++  }
++  id durationValue = state[@"duration"];
++  if ([durationValue isKindOfClass:[NSNumber class]]) {
++    double duration = [durationValue doubleValue];
++    mGestureDuration = (isfinite(duration) && duration > 0.0) ? duration : 0.0;
++  }
++  id rateValue = state[@"playbackRate"];
++  if ([rateValue isKindOfClass:[NSNumber class]]) {
++    double rate = [rateValue doubleValue];
++    if (isfinite(rate) && rate > 0.01) {
++      mGesturePlaybackRate = rate;
++    }
++  }
++  mGestureHasState = YES;
++
 +  [mPlayerController updateWithState:state];
 +  ((GeckoAVPlayerLayer*)mVideoLayer).videoDimensions =
 +      mPlayerController.contentDimensions;
@@ -1026,6 +1146,7 @@ index 000000000000..cb4d19f77bd3
 +    return;
 +  }
 +
++  [self cleanupVideoGestures];
 +  mState = GeckoVideoFullscreenStateNone;
 +  if (mGeckoChild) {
 +    mGeckoChild->StopVideoFrames();
@@ -1170,6 +1291,454 @@ index 000000000000..cb4d19f77bd3
 +      mState == GeckoVideoFullscreenStateExiting) {
 +    [self tearDown];
 +  }
++}
++
++
++#pragma mark - Full-Screen Video Gestures
++
++- (UIView*)gestureHostView {
++  return mPlayerViewController ? mPlayerViewController.view : nil;
++}
++
++- (void)installVideoGestures {
++  if (mDoubleTapRecognizer) {
++    return;
++  }
++  UIView* host = [self gestureHostView];
++  if (!host) {
++    return;
++  }
++
++  mDoubleTapRecognizer = [[UITapGestureRecognizer alloc]
++      initWithTarget:self
++              action:@selector(handleDoubleTap:)];
++  mDoubleTapRecognizer.numberOfTapsRequired = 2;
++  mDoubleTapRecognizer.delegate = self;
++  mDoubleTapRecognizer.cancelsTouchesInView = NO;
++  [host addGestureRecognizer:mDoubleTapRecognizer];
++
++  mPanRecognizer = [[UIPanGestureRecognizer alloc]
++      initWithTarget:self
++              action:@selector(handlePan:)];
++  mPanRecognizer.maximumNumberOfTouches = 1;
++  mPanRecognizer.delegate = self;
++  mPanRecognizer.cancelsTouchesInView = NO;
++  [host addGestureRecognizer:mPanRecognizer];
++
++  mLongPressRecognizer = [[UILongPressGestureRecognizer alloc]
++      initWithTarget:self
++              action:@selector(handleLongPress:)];
++  mLongPressRecognizer.minimumPressDuration = 0.45;
++  mLongPressRecognizer.delegate = self;
++  mLongPressRecognizer.cancelsTouchesInView = NO;
++  [host addGestureRecognizer:mLongPressRecognizer];
++
++  // An off-screen MPVolumeView exposes a UISlider that adjusts the system
++  // volume without using private frameworks.
++  mVolumeView = [[MPVolumeView alloc]
++      initWithFrame:CGRectMake(-1200, -1200, 120, 40)];
++  mVolumeView.userInteractionEnabled = NO;
++  mVolumeView.alpha = 0.02;
++  UIView* rootView = mWindow.rootViewController.view;
++  if (rootView) {
++    [rootView addSubview:mVolumeView];
++  }
++  mVolumeSlider = [self findVolumeSliderInView:mVolumeView];
++}
++
++- (void)cleanupVideoGestures {
++  [NSObject cancelPreviousPerformRequestsWithTarget:self];
++  mLongPressActive = NO;
++  mPanMode = GeckoVideoGesturePanModeNone;
++
++  UIView* host = [self gestureHostView];
++  if (mDoubleTapRecognizer) {
++    [host removeGestureRecognizer:mDoubleTapRecognizer];
++    [mDoubleTapRecognizer release];
++    mDoubleTapRecognizer = nil;
++  }
++  if (mPanRecognizer) {
++    [host removeGestureRecognizer:mPanRecognizer];
++    [mPanRecognizer release];
++    mPanRecognizer = nil;
++  }
++  if (mLongPressRecognizer) {
++    [host removeGestureRecognizer:mLongPressRecognizer];
++    [mLongPressRecognizer release];
++    mLongPressRecognizer = nil;
++  }
++  if (mVolumeView) {
++    [mVolumeView removeFromSuperview];
++    [mVolumeView release];
++    mVolumeView = nil;
++  }
++  mVolumeSlider = nil;
++  if (mHUDView) {
++    [mHUDView removeFromSuperview];
++    [mHUDView release];
++    mHUDView = nil;
++  }
++  if (mHUDIconView) {
++    [mHUDIconView release];
++    mHUDIconView = nil;
++  }
++  if (mHUDLabel) {
++    [mHUDLabel release];
++    mHUDLabel = nil;
++  }
++  mGestureHasState = NO;
++  mGestureDuration = 0.0;
++  mGestureCurrentTime = 0.0;
++  mGesturePlaybackRate = 1.0;
++}
++
++- (UISlider*)findVolumeSliderInView:(UIView*)view {
++  if ([view isKindOfClass:[UISlider class]]) {
++    return (UISlider*)view;
++  }
++  for (UIView* subview in view.subviews) {
++    UISlider* slider = [self findVolumeSliderInView:subview];
++    if (slider) {
++      return slider;
++    }
++  }
++  return nil;
++}
++
++- (float)currentSystemVolume {
++  if (!mVolumeSlider && mVolumeView) {
++    [mVolumeView layoutIfNeeded];
++    mVolumeSlider = [self findVolumeSliderInView:mVolumeView];
++  }
++  return mVolumeSlider ? mVolumeSlider.value : 0.5f;
++}
++
++- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer*)gestureRecognizer {
++  return GeckoVideoGesturePrefBool(@"fullScreenGesturesEnabled", YES);
++}
++
++- (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer
++    shouldRecognizeSimultaneouslyWithGestureRecognizer:
++        (UIGestureRecognizer*)otherGestureRecognizer {
++  return YES;
++}
++
++- (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer
++    shouldReceiveTouch:(UITouch*)touch {
++  // Keep the player's own control buttons and scrubber interactive.
++  UIView* view = touch.view;
++  UIView* host = [self gestureHostView];
++  while (view && view != host) {
++    if ([view isKindOfClass:[UIControl class]]) {
++      return NO;
++    }
++    view = view.superview;
++  }
++  return YES;
++}
++
++- (void)endLongPressIfNeeded {
++  if (!mLongPressActive) {
++    return;
++  }
++  mLongPressActive = NO;
++  [self setPlaybackRate:mSavedPlaybackRate > 0.05 ? mSavedPlaybackRate : 1.0];
++}
++
++- (void)handleDoubleTap:(UITapGestureRecognizer*)recognizer {
++  if (recognizer.state != UIGestureRecognizerStateEnded) {
++    return;
++  }
++  UIView* host = recognizer.view;
++  CGSize size = host.bounds.size;
++  if (size.width <= 0 || !mGestureHasState || mGestureDuration <= 0.0) {
++    return;
++  }
++  NSInteger step = GeckoVideoGesturePrefInteger(@"doubleTapSeekSeconds", 10);
++  if (step != 5 && step != 10 && step != 15) {
++    step = 10;
++  }
++  CGPoint location = [recognizer locationInView:host];
++  BOOL forward = location.x >= size.width * 0.5;
++  double target = mGestureCurrentTime + (forward ? (double)step : -(double)step);
++  target = fmin(mGestureDuration, fmax(0.0, target));
++  [self seekToTime:target];
++  mGestureCurrentTime = target;
++
++  NSString* text;
++  if (forward) {
++    text = [NSString
++        stringWithFormat:
++            GeckoVideoLocalizedText(@"快进 %ld 秒", @"Forward %lds"),
++            (long)step];
++  } else {
++    text = [NSString
++        stringWithFormat:
++            GeckoVideoLocalizedText(@"快退 %ld 秒", @"Back %lds"),
++            (long)step];
++  }
++  [self showHUDWithSymbol:forward ? @"goforward" : @"gobackward"
++                     text:text
++               hideAfter:0.75];
++}
++
++- (void)handlePan:(UIPanGestureRecognizer*)recognizer {
++  UIView* host = recognizer.view;
++  CGSize size = host.bounds.size;
++  if (size.width <= 0.0 || size.height <= 0.0) {
++    return;
++  }
++  CGPoint translation = [recognizer translationInView:host];
++  UIGestureRecognizerState state = recognizer.state;
++
++  if (state == UIGestureRecognizerStateBegan) {
++    [self endLongPressIfNeeded];
++    mPanMode = GeckoVideoGesturePanModeNone;
++    mPanStartPoint = [recognizer locationInView:host];
++    mPanStartBrightness = [UIScreen mainScreen].brightness;
++    mPanStartVolume = [self currentSystemVolume];
++    mPanStartTime = mGestureCurrentTime;
++    mPanTargetTime = mGestureCurrentTime;
++    mPanSeekSpan = 60.0;
++    return;
++  }
++
++  if (mPanMode == GeckoVideoGesturePanModeNone &&
++      state == UIGestureRecognizerStateChanged) {
++    if (std::hypot(translation.x, translation.y) < 10.0) {
++      return;
++    }
++    if (fabs(translation.x) >= fabs(translation.y)) {
++      mPanMode = GeckoVideoGesturePanModeSeek;
++      mPanStartTime = mGestureCurrentTime;
++      double span = mGestureDuration > 0.0
++                        ? std::min(mGestureDuration, 180.0)
++                        : 60.0;
++      span = std::max(30.0, span);
++      if (mGestureDuration > 0.0 && span > mGestureDuration) {
++        span = mGestureDuration;
++      }
++      mPanSeekSpan = span;
++    } else if (mPanStartPoint.x < size.width * 0.5) {
++      mPanMode = GeckoVideoGesturePanModeBrightness;
++    } else {
++      mPanMode = GeckoVideoGesturePanModeVolume;
++    }
++  }
++
++  if (state == UIGestureRecognizerStateChanged) {
++    if (mPanMode == GeckoVideoGesturePanModeBrightness) {
++      CGFloat delta = -translation.y / size.height;
++      CGFloat brightness =
++          fmin(1.0, fmax(0.0, mPanStartBrightness + delta));
++      [UIScreen mainScreen].brightness = brightness;
++      NSInteger percent = lround(brightness * 100.0);
++      NSString* text =
++          [NSString stringWithFormat:
++                        GeckoVideoLocalizedText(@"亮度 %ld%%", @"Brightness %ld%%"),
++                        (long)percent];
++      [self showHUDWithSymbol:@"sun.max.fill" text:text hideAfter:0];
++    } else if (mPanMode == GeckoVideoGesturePanModeVolume) {
++      if (!mVolumeSlider && mVolumeView) {
++        [mVolumeView layoutIfNeeded];
++        mVolumeSlider = [self findVolumeSliderInView:mVolumeView];
++      }
++      CGFloat delta = -translation.y / size.height;
++      float volume = (float)fmin(1.0, fmax(0.0, mPanStartVolume + delta));
++      if (mVolumeSlider) {
++        mVolumeSlider.value = volume;
++      }
++      NSInteger percent = lround(volume * 100.0);
++      NSString* text =
++          [NSString stringWithFormat:
++                        GeckoVideoLocalizedText(@"音量 %ld%%", @"Volume %ld%%"),
++                        (long)percent];
++      NSString* symbol =
++          volume <= 0.001f ? @"speaker.slash.fill" : @"speaker.wave.2.fill";
++      [self showHUDWithSymbol:symbol text:text hideAfter:0];
++    } else if (mPanMode == GeckoVideoGesturePanModeSeek) {
++      if (mGestureDuration <= 0.0) {
++        return;
++      }
++      double delta = ((double)translation.x / (double)size.width) * mPanSeekSpan;
++      double target = fmin(mGestureDuration, fmax(0.0, mPanStartTime + delta));
++      mPanTargetTime = target;
++      NSString* text =
++          [NSString stringWithFormat:@"%@ / %@",
++                                     GeckoVideoFormatTime(target),
++                                     GeckoVideoFormatTime(mGestureDuration)];
++      NSString* symbol =
++          translation.x >= 0.0 ? @"goforward" : @"gobackward";
++      [self showHUDWithSymbol:symbol text:text hideAfter:0];
++    }
++    return;
++  }
++
++  if (state == UIGestureRecognizerStateEnded ||
++      state == UIGestureRecognizerStateCancelled ||
++      state == UIGestureRecognizerStateFailed) {
++    GeckoVideoGesturePanMode mode = mPanMode;
++    mPanMode = GeckoVideoGesturePanModeNone;
++    if (mode == GeckoVideoGesturePanModeSeek && mGestureDuration > 0.0) {
++      [self seekToTime:mPanTargetTime];
++      mGestureCurrentTime = mPanTargetTime;
++      [self scheduleHideHUD:0.9];
++    } else if (mode != GeckoVideoGesturePanModeNone) {
++      [self scheduleHideHUD:0.8];
++    }
++  }
++}
++
++- (void)handleLongPress:(UILongPressGestureRecognizer*)recognizer {
++  if (recognizer.state == UIGestureRecognizerStateBegan) {
++    if (mPanMode != GeckoVideoGesturePanModeNone || mLongPressActive) {
++      return;
++    }
++    double speed = GeckoVideoGesturePrefDouble(@"longPressSpeed", 2.0);
++    if (speed < 1.25) {
++      speed = 2.0;
++    }
++    mSavedPlaybackRate =
++        (mGestureHasState && mGesturePlaybackRate > 0.05)
++            ? mGesturePlaybackRate
++            : 1.0;
++    mLongPressActive = YES;
++    [self setPlaybackRate:speed];
++    NSString* text = [NSString
++        stringWithFormat:GeckoVideoLocalizedText(@"%.1fx 倍速播放中",
++                                                  @"Playing at %.1fx"),
++                         speed];
++    [self showHUDWithSymbol:@"forward.fill" text:text hideAfter:0];
++
++    UIImpactFeedbackGenerator* generator = [[UIImpactFeedbackGenerator alloc]
++        initWithStyle:UIImpactFeedbackStyleMedium];
++    [generator impactOccurred];
++    [generator release];
++    return;
++  }
++
++  if (recognizer.state == UIGestureRecognizerStateEnded ||
++      recognizer.state == UIGestureRecognizerStateCancelled ||
++      recognizer.state == UIGestureRecognizerStateFailed) {
++    if (!mLongPressActive) {
++      return;
++    }
++    mLongPressActive = NO;
++    [self setPlaybackRate:mSavedPlaybackRate > 0.05 ? mSavedPlaybackRate : 1.0];
++    [self scheduleHideHUD:0.7];
++  }
++}
++
++- (void)buildHUDIfNeeded {
++  if (mHUDView) {
++    return;
++  }
++  UIView* hud = [[UIView alloc] initWithFrame:CGRectZero];
++  hud.translatesAutoresizingMaskIntoConstraints = NO;
++  hud.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.74];
++  hud.layer.cornerRadius = 14.0;
++  if (@available(iOS 13.0, *)) {
++    hud.layer.cornerCurve = kCACornerCurveContinuous;
++  }
++  hud.userInteractionEnabled = NO;
++  mHUDView = hud;
++
++  UIImageView* iconView = [[UIImageView alloc] initWithFrame:CGRectZero];
++  iconView.translatesAutoresizingMaskIntoConstraints = NO;
++  iconView.contentMode = UIViewContentModeScaleAspectFit;
++  iconView.tintColor = [UIColor whiteColor];
++  mHUDIconView = iconView;
++  [hud addSubview:iconView];
++
++  UILabel* label = [[UILabel alloc] initWithFrame:CGRectZero];
++  label.translatesAutoresizingMaskIntoConstraints = NO;
++  label.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
++  label.textColor = [UIColor whiteColor];
++  label.textAlignment = NSTextAlignmentCenter;
++  label.numberOfLines = 2;
++  mHUDLabel = label;
++  [hud addSubview:label];
++
++  [NSLayoutConstraint activateConstraints:@[
++    [iconView.topAnchor constraintEqualToAnchor:hud.topAnchor constant:14.0],
++    [iconView.centerXAnchor constraintEqualToAnchor:hud.centerXAnchor],
++    [iconView.widthAnchor constraintEqualToConstant:36.0],
++    [iconView.heightAnchor constraintEqualToConstant:36.0],
++    [label.topAnchor constraintEqualToAnchor:iconView.bottomAnchor
++                                   constant:8.0],
++    [label.leadingAnchor constraintEqualToAnchor:hud.leadingAnchor
++                                      constant:14.0],
++    [label.trailingAnchor constraintEqualToAnchor:hud.trailingAnchor
++                                       constant:-14.0],
++    [label.bottomAnchor constraintEqualToAnchor:hud.bottomAnchor
++                                    constant:-12.0],
++    [label.widthAnchor constraintGreaterThanOrEqualToConstant:88.0],
++  ]];
++}
++
++- (void)showHUDWithSymbol:(NSString*)symbol
++                     text:(NSString*)text
++               hideAfter:(NSTimeInterval)delay {
++  UIView* host = [self gestureHostView];
++  if (!host) {
++    return;
++  }
++  [self buildHUDIfNeeded];
++  if (mHUDView.superview != host) {
++    [host addSubview:mHUDView];
++    [NSLayoutConstraint activateConstraints:@[
++      [mHUDView.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
++      [mHUDView.centerYAnchor constraintEqualToAnchor:host.centerYAnchor],
++    ]];
++  }
++  [host bringSubviewToFront:mHUDView];
++
++  UIImage* image = nil;
++  if (symbol.length > 0) {
++    if (@available(iOS 13.0, *)) {
++      image = [UIImage systemImageNamed:symbol];
++    }
++  }
++  mHUDIconView.image = image;
++  mHUDIconView.hidden = (image == nil);
++  mHUDLabel.text = text;
++  mHUDView.hidden = NO;
++  mHUDView.alpha = 1.0;
++
++  [NSObject cancelPreviousPerformRequestsWithTarget:self
++                                           selector:@selector(hideHUD)
++                                             object:nil];
++  if (delay > 0.0) {
++    [self performSelector:@selector(hideHUD)
++               withObject:nil
++               afterDelay:delay];
++  }
++}
++
++- (void)scheduleHideHUD:(NSTimeInterval)delay {
++  [NSObject cancelPreviousPerformRequestsWithTarget:self
++                                           selector:@selector(hideHUD)
++                                             object:nil];
++  if (mHUDView) {
++    [self performSelector:@selector(hideHUD)
++               withObject:nil
++               afterDelay:delay];
++  }
++}
++
++- (void)hideHUD {
++  if (!mHUDView || mHUDView.hidden) {
++    return;
++  }
++  UIView* hud = [mHUDView retain];
++  [UIView animateWithDuration:0.2
++      animations:^{
++        hud.alpha = 0.0;
++      }
++      completion:^(BOOL finished) {
++        hud.hidden = YES;
++        [hud release];
++      }];
 +}
 +
 +@end

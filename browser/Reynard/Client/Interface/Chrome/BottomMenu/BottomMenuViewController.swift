@@ -18,6 +18,7 @@ final class BottomMenuViewController: UIViewController, UIScrollViewDelegate {
             case toggleBookmark
             case share
             case translate
+            case webImages
             case pageFind
             case pageZoom
             case reader

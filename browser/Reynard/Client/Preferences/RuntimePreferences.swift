@@ -66,6 +66,18 @@ enum RuntimePreferences {
             "apz.fling_stop_velocity_threshold": 0.06
         ])
         
+        // Startup / network / animation overhead reductions
+        GeckoRuntime.setDefaultPrefs([
+            "toolkit.telemetry.enabled": false,
+            "toolkit.telemetry.archive.enabled": false,
+            "datareporting.healthreport.uploadEnabled": false,
+            "datareporting.policy.dataSubmissionEnabled": false,
+            "browser.ping-centre.telemetry": false,
+            "network.predictor.enabled": false,
+            "network.dns.disablePrefetch": true,
+            "toolkit.cosmeticAnimations.enabled": false
+        ])
+        
         // Website appearance settings
         WebsiteAppearancePolicyController.applyForceDarkMode()
         WebsiteAppearancePolicyController.applyBlockImages()

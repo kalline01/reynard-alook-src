@@ -1,8 +1,8 @@
 diff --git a/mobile/shared/actors/SelectionActionDelegateParent.sys.mjs b/mobile/shared/actors/SelectionActionDelegateParent.sys.mjs
-index 3333a0cf3fb30d0ded0dddba4768396b3eda019b..8f6586d13dba570162b3ec623a447c7e33d94f0a 100644
+index 3333a0c..e702e89 100644
 --- a/mobile/shared/actors/SelectionActionDelegateParent.sys.mjs
 +++ b/mobile/shared/actors/SelectionActionDelegateParent.sys.mjs
-@@ -38,6 +38,13 @@ export class SelectionActionDelegateParent extends GeckoViewActorParent {
+@@ -38,6 +38,17 @@ export class SelectionActionDelegateParent extends GeckoViewActorParent {
          return this.eventDispatcher.sendRequest("GeckoView:HideMagnifier");
        }
  
@@ -13,6 +13,23 @@ index 3333a0cf3fb30d0ded0dddba4768396b3eda019b..8f6586d13dba570162b3ec623a447c7e
 +        );
 +      }
 +
++      case "GeckoView:PageImages": {
++        return this.eventDispatcher.sendRequest("GeckoView:PageImages", data);
++      }
++
        default: {
          super.receiveMessage(aMessage);
        }
+@@ -69,6 +80,12 @@ export class SelectionActionDelegateParent extends GeckoViewActorParent {
+     });
+   }
+ 
++  collectPageImages(aData) {
++    this.sendAsyncMessage("CollectPageImages", {
++      requestId: String(aData?.requestId ?? ""),
++    });
++  }
++
+   executeSelectionAction(aData) {
+     if (this.actionId === null || aData.actionId != this.actionId) {
+       warn`Stale response ${aData.id} ${aData.actionId}`;
