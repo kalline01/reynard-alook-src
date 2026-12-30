@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000000..222222222222
 --- /dev/null
 +++ b/widget/uikit/GeckoVideoFullscreenSupport.mm
-@@ -0,0 +1,1965 @@
+@@ -0,0 +1,2362 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -197,6 +197,20 @@ index 000000000000..222222222222
 +- (void)applyFullscreenOrientation;
 +- (void)restoreFullscreenOrientation;
 +- (void)requestOrientationMask:(UIInterfaceOrientationMask)mask;
++- (UIButton*)overlayButtonWithSymbol:(NSString*)symbol;
++- (void)showPlayerOverlay;
++- (void)hidePlayerOverlay;
++- (void)buildPlayerOverlayInView:(UIView*)view;
++- (void)updateOverlayControls;
++- (void)updateOverlayTimeLabels;
++- (void)togglePlayPause;
++- (void)handleCloseButton;
++- (void)handleProgressSliderChanged:(UISlider*)slider;
++- (void)handleProgressSliderEnded:(UISlider*)slider;
++- (void)handleOverlaySingleTap:(UITapGestureRecognizer*)recognizer;
++- (void)setControlsVisible:(BOOL)visible animated:(BOOL)animated;
++- (void)scheduleAutoHideControls;
++- (void)autoHideControls;
 +- (void)handleDoubleTap:(UITapGestureRecognizer*)recognizer;
 +- (void)handlePan:(UIPanGestureRecognizer*)recognizer;
 +- (void)handleLongPress:(UILongPressGestureRecognizer*)recognizer;
@@ -891,6 +905,21 @@ index 000000000000..222222222222
 +  UIView* mHUDView;
 +  UIImageView* mHUDIconView;
 +  UILabel* mHUDLabel;
++  UIWindow* mOverlayWindow;
++  GeckoVideoFullscreenRootViewController* mOverlayViewController;
++  UITapGestureRecognizer* mSingleTapRecognizer;
++  UIView* mOverlayTopBar;
++  UIButton* mOverlayCloseButton;
++  UIView* mOverlayCenterContainer;
++  UIButton* mOverlayPlayPauseButton;
++  UIView* mOverlayBottomBar;
++  UISlider* mOverlayProgressSlider;
++  UILabel* mOverlayCurrentTimeLabel;
++  UILabel* mOverlayDurationLabel;
++  BOOL mOverlayControlsVisible;
++  BOOL mPlayerPaused;
++  BOOL mIsScrubbing;
++  BOOL mOverlayHasDuration;
 +  double mGestureCurrentTime;
 +  double mGestureDuration;
 +  double mGesturePlaybackRate;
@@ -1016,10 +1045,7 @@ index 000000000000..222222222222
 +              [mSnapshotView removeFromSuperview];
 +              mSnapshotView = nil;
 +
-+              [self applyFullscreenOrientation];
-+              dispatch_async(dispatch_get_main_queue(), ^{
-+                [self installVideoGestures];
-+              });
++              [self showPlayerOverlay];
 +
 +              if (mExitPending) {
 +                [self exitToRect:nil];
@@ -1121,8 +1147,22 @@ index 000000000000..222222222222
 +      }
 +    }
 +  }
++  id pausedValue = state[@"paused"];
++  if ([pausedValue respondsToSelector:@selector(boolValue)]) {
++    mPlayerPaused = [pausedValue boolValue];
++  } else if (state[@"playing"] && [state[@"playing"] respondsToSelector:@selector(boolValue)]) {
++    mPlayerPaused = ![state[@"playing"] boolValue];
++  }
++  id durationNumber = state[@"duration"];
++  if ([durationNumber respondsToSelector:@selector(doubleValue)]) {
++    double d = [durationNumber doubleValue];
++    if (isfinite(d) && d > 0.0) {
++      mGestureDuration = d;
++    }
++  }
 +  mGestureHasState = YES;
 +
++  [self updateOverlayControls];
 +  [mPlayerController updateWithState:state];
 +  ((GeckoAVPlayerLayer*)mVideoLayer).videoDimensions =
 +      mPlayerController.contentDimensions;
@@ -1149,6 +1189,7 @@ index 000000000000..222222222222
 +        AVPlayerViewControllerControlsPictureInPicture;
 +  }
 +  mPlayerViewController.configuration = configuration;
++  [self updateOverlayControls];
 +}
 +
 +- (void)routeVideoToLayer:(CALayer*)layer {
@@ -1205,6 +1246,7 @@ index 000000000000..222222222222
 +
 +  [self cleanupVideoGestures];
 +  [self restoreFullscreenOrientation];
++  [self hidePlayerOverlay];
 +  mState = GeckoVideoFullscreenStateNone;
 +  if (mGeckoChild) {
 +    mGeckoChild->StopVideoFrames();
@@ -1337,6 +1379,7 @@ index 000000000000..222222222222
 +              }
 +
 +              mState = GeckoVideoFullscreenStateEntered;
++              [self showPlayerOverlay];
 +              if (mExitPending) {
 +                [self exitToRect:nil];
 +              }
@@ -1359,6 +1402,9 @@ index 000000000000..222222222222
 +}
 +
 +- (UIView*)activeGestureHostView {
++  if (mOverlayViewController && mOverlayViewController.view) {
++    return mOverlayViewController.view;
++  }
 +  UIWindow* topWindow = nil;
 +  NSArray<UIWindow*>* windows = [UIApplication sharedApplication].windows;
 +  for (UIWindow* window in windows) {
@@ -1385,6 +1431,11 @@ index 000000000000..222222222222
 +- (void)detachVideoGestures {
 +  [NSObject cancelPreviousPerformRequestsWithTarget:self];
 +  UIView* host = mGestureHostView;
++  if (mSingleTapRecognizer) {
++    [host removeGestureRecognizer:mSingleTapRecognizer];
++    [mSingleTapRecognizer release];
++    mSingleTapRecognizer = nil;
++  }
 +  if (mDoubleTapRecognizer) {
 +    [host removeGestureRecognizer:mDoubleTapRecognizer];
 +    [mDoubleTapRecognizer release];
@@ -1438,6 +1489,13 @@ index 000000000000..222222222222
 +  [self detachVideoGestures];
 +
 +  mGestureHostView = [host retain];
++  mSingleTapRecognizer = [[UITapGestureRecognizer alloc]
++      initWithTarget:self
++              action:@selector(handleOverlaySingleTap:)];
++  mSingleTapRecognizer.numberOfTapsRequired = 1;
++  mSingleTapRecognizer.delegate = self;
++  mSingleTapRecognizer.cancelsTouchesInView = NO;
++  [host addGestureRecognizer:mSingleTapRecognizer];
 +  mDoubleTapRecognizer = [[UITapGestureRecognizer alloc]
 +      initWithTarget:self
 +              action:@selector(handleDoubleTap:)];
@@ -1445,6 +1503,7 @@ index 000000000000..222222222222
 +  mDoubleTapRecognizer.delegate = self;
 +  mDoubleTapRecognizer.cancelsTouchesInView = NO;
 +  [host addGestureRecognizer:mDoubleTapRecognizer];
++  [mSingleTapRecognizer requireGestureRecognizerToFail:mDoubleTapRecognizer];
 +
 +  mPanRecognizer = [[UIPanGestureRecognizer alloc]
 +      initWithTarget:self
@@ -1469,7 +1528,9 @@ index 000000000000..222222222222
 +        initWithFrame:CGRectMake(-1200, -1200, 120, 40)];
 +    mVolumeView.userInteractionEnabled = NO;
 +    mVolumeView.alpha = 0.02;
-+    UIView* rootView = mWindow.rootViewController.view;
++    UIView* rootView = mOverlayViewController
++                           ? mOverlayViewController.view
++                           : mWindow.rootViewController.view;
 +    if (rootView) {
 +      [rootView addSubview:mVolumeView];
 +    }
@@ -1914,9 +1975,15 @@ index 000000000000..222222222222
 +      [mWindow.rootViewController isKindOfClass:[GeckoVideoFullscreenRootViewController class]]) {
 +    ((GeckoVideoFullscreenRootViewController*)mWindow.rootViewController).supportedMask = mask;
 +  }
++  if (mOverlayViewController) {
++    mOverlayViewController.supportedMask = mask;
++  }
 +  if (@available(iOS 16.0, *)) {
 +    if (mPlayerViewController) {
 +      [mPlayerViewController setNeedsUpdateOfSupportedInterfaceOrientations];
++    }
++    if (mOverlayViewController) {
++      [mOverlayViewController setNeedsUpdateOfSupportedInterfaceOrientations];
 +    }
 +  }
 +  if (mask == mAppliedOrientationMask) {
@@ -1937,6 +2004,12 @@ index 000000000000..222222222222
 +      [mWindow.rootViewController isKindOfClass:[GeckoVideoFullscreenRootViewController class]]) {
 +    ((GeckoVideoFullscreenRootViewController*)mWindow.rootViewController).supportedMask =
 +        UIInterfaceOrientationMaskAllButUpsideDown;
++  }
++  if (mOverlayViewController) {
++    mOverlayViewController.supportedMask = mask;
++    if (@available(iOS 16.0, *)) {
++      [mOverlayViewController setNeedsUpdateOfSupportedInterfaceOrientations];
++    }
 +  }
 +  [self requestOrientationMask:mask];
 +}
@@ -1966,6 +2039,330 @@ index 000000000000..222222222222
 +    [[UIDevice currentDevice] setValue:@(orientation) forKey:@"orientation"];
 +    [UIViewController attemptRotationToDeviceOrientation];
 +  }
++}
++
++#pragma mark - Custom Player Overlay
++
++- (UIButton*)overlayButtonWithSymbol:(NSString*)symbol {
++  UIButton* button = [UIButton buttonWithType:UIButtonTypeSystem];
++  button.translatesAutoresizingMaskIntoConstraints = NO;
++  [button setImage:[UIImage systemImageNamed:symbol]
++          forState:UIControlStateNormal];
++  button.tintColor = [UIColor whiteColor];
++  return [button retain];
++}
++
++- (void)showPlayerOverlay {
++  if (mOverlayWindow) {
++    [self updateOverlayControls];
++    [self applyFullscreenOrientation];
++    return;
++  }
++  mPlayerViewController.showsPlaybackControls = NO;
++  mOverlayViewController = [[GeckoVideoFullscreenRootViewController alloc] init];
++  mOverlayViewController.supportedMask = UIInterfaceOrientationMaskAllButUpsideDown;
++  mOverlayViewController.view.backgroundColor = [UIColor clearColor];
++  mOverlayViewController.view.opaque = NO;
++
++  mOverlayWindow = [[UIWindow alloc] initWithWindowScene:mWindow.windowScene];
++  mOverlayWindow.windowLevel = UIWindowLevelAlert + 5;
++  mOverlayWindow.backgroundColor = [UIColor clearColor];
++  mOverlayWindow.opaque = NO;
++  mOverlayWindow.rootViewController = mOverlayViewController;
++  mOverlayWindow.hidden = NO;
++  [mOverlayWindow makeKeyAndVisible];
++
++  [self buildPlayerOverlayInView:mOverlayViewController.view];
++  mOverlayControlsVisible = YES;
++  [self installVideoGestures];
++  [self updateOverlayControls];
++  [self applyFullscreenOrientation];
++  [self scheduleAutoHideControls];
++}
++
++- (void)buildPlayerOverlayInView:(UIView*)root {
++  // Top bar with close button.
++  mOverlayTopBar = [[UIView alloc] initWithFrame:CGRectZero];
++  mOverlayTopBar.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayTopBar.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
++  mOverlayTopBar.layer.cornerRadius = 22.0;
++  [root addSubview:mOverlayTopBar];
++
++  mOverlayCloseButton = [self overlayButtonWithSymbol:@"xmark"];
++  [mOverlayCloseButton addTarget:self
++                          action:@selector(handleCloseButton)
++                forControlEvents:UIControlEventTouchUpInside];
++  [mOverlayTopBar addSubview:mOverlayCloseButton];
++
++  // Center play/pause button.
++  mOverlayCenterContainer = [[UIView alloc] initWithFrame:CGRectZero];
++  mOverlayCenterContainer.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayCenterContainer.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.5];
++  mOverlayCenterContainer.layer.cornerRadius = 36.0;
++  [root addSubview:mOverlayCenterContainer];
++
++  mOverlayPlayPauseButton = [self overlayButtonWithSymbol:@"pause.fill"];
++  mOverlayPlayPauseButton.translatesAutoresizingMaskIntoConstraints = NO;
++  [mOverlayPlayPauseButton addTarget:self
++                              action:@selector(togglePlayPause)
++                    forControlEvents:UIControlEventTouchUpInside];
++  [mOverlayCenterContainer addSubview:mOverlayPlayPauseButton];
++
++  // Bottom control bar with scrubber and time labels.
++  mOverlayBottomBar = [[UIView alloc] initWithFrame:CGRectZero];
++  mOverlayBottomBar.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayBottomBar.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.62];
++  mOverlayBottomBar.layer.cornerRadius = 18.0;
++  [root addSubview:mOverlayBottomBar];
++
++  mOverlayProgressSlider = [[UISlider alloc] initWithFrame:CGRectZero];
++  mOverlayProgressSlider.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayProgressSlider.minimumTrackTintColor = [UIColor whiteColor];
++  mOverlayProgressSlider.maximumTrackTintColor =
++      [UIColor colorWithWhite:1.0 alpha:0.3];
++  mOverlayProgressSlider.userInteractionEnabled = YES;
++  [mOverlayProgressSlider addTarget:self
++                             action:@selector(handleProgressSliderChanged:)
++                   forControlEvents:UIControlEventValueChanged];
++  [mOverlayProgressSlider addTarget:self
++                             action:@selector(handleProgressSliderEnded:)
++                   forControlEvents:UIControlEventTouchUpInside |
++                                    UIControlEventTouchUpOutside |
++                                    UIControlEventTouchCancel];
++  [mOverlayBottomBar addSubview:mOverlayProgressSlider];
++
++  mOverlayCurrentTimeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
++  mOverlayCurrentTimeLabel.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayCurrentTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0
++                                                                  weight:UIFontWeightMedium];
++  mOverlayCurrentTimeLabel.textColor = [UIColor whiteColor];
++  mOverlayCurrentTimeLabel.text = @"0:00";
++  [mOverlayBottomBar addSubview:mOverlayCurrentTimeLabel];
++
++  mOverlayDurationLabel = [[UILabel alloc] initWithFrame:CGRectZero];
++  mOverlayDurationLabel.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayDurationLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0
++                                                                 weight:UIFontWeightMedium];
++  mOverlayDurationLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.75];
++  mOverlayDurationLabel.text = @"0:00";
++  mOverlayDurationLabel.textAlignment = NSTextAlignmentRight;
++  [mOverlayBottomBar addSubview:mOverlayDurationLabel];
++
++  [NSLayoutConstraint activateConstraints:@[
++    [mOverlayTopBar.topAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.topAnchor
++                                             constant:8.0],
++    [mOverlayTopBar.leadingAnchor constraintEqualToAnchor:root.leadingAnchor
++                                                constant:16.0],
++    [mOverlayTopBar.heightAnchor constraintEqualToConstant:44.0],
++    [mOverlayTopBar.widthAnchor constraintEqualToConstant:60.0],
++
++    [mOverlayCloseButton.centerXAnchor constraintEqualToAnchor:mOverlayTopBar.centerXAnchor],
++    [mOverlayCloseButton.centerYAnchor constraintEqualToAnchor:mOverlayTopBar.centerYAnchor],
++    [mOverlayCloseButton.widthAnchor constraintEqualToConstant:44.0],
++    [mOverlayCloseButton.heightAnchor constraintEqualToConstant:44.0],
++
++    [mOverlayCenterContainer.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
++    [mOverlayCenterContainer.centerYAnchor constraintEqualToAnchor:root.centerYAnchor],
++    [mOverlayCenterContainer.widthAnchor constraintEqualToConstant:72.0],
++    [mOverlayCenterContainer.heightAnchor constraintEqualToConstant:72.0],
++
++    [mOverlayPlayPauseButton.centerXAnchor constraintEqualToAnchor:mOverlayCenterContainer.centerXAnchor],
++    [mOverlayPlayPauseButton.centerYAnchor constraintEqualToAnchor:mOverlayCenterContainer.centerYAnchor],
++    [mOverlayPlayPauseButton.widthAnchor constraintEqualToConstant:56.0],
++    [mOverlayPlayPauseButton.heightAnchor constraintEqualToConstant:56.0],
++
++    [mOverlayBottomBar.leadingAnchor constraintEqualToAnchor:root.leadingAnchor
++                                                    constant:16.0],
++    [mOverlayBottomBar.trailingAnchor constraintEqualToAnchor:root.trailingAnchor
++                                                     constant:-16.0],
++    [mOverlayBottomBar.bottomAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.bottomAnchor
++                                                   constant:-12.0],
++    [mOverlayBottomBar.heightAnchor constraintEqualToConstant:78.0],
++
++    [mOverlayProgressSlider.topAnchor constraintEqualToAnchor:mOverlayBottomBar.topAnchor
++                                                     constant:8.0],
++    [mOverlayProgressSlider.leadingAnchor constraintEqualToAnchor:mOverlayBottomBar.leadingAnchor
++                                                          constant:14.0],
++    [mOverlayProgressSlider.trailingAnchor constraintEqualToAnchor:mOverlayBottomBar.trailingAnchor
++                                                           constant:-14.0],
++    [mOverlayProgressSlider.heightAnchor constraintEqualToConstant:28.0],
++
++    [mOverlayCurrentTimeLabel.leadingAnchor constraintEqualToAnchor:mOverlayBottomBar.leadingAnchor
++                                                            constant:18.0],
++    [mOverlayCurrentTimeLabel.topAnchor constraintEqualToAnchor:mOverlayProgressSlider.bottomAnchor
++                                                         constant:4.0],
++    [mOverlayCurrentTimeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:48.0],
++
++    [mOverlayDurationLabel.trailingAnchor constraintEqualToAnchor:mOverlayBottomBar.trailingAnchor
++                                                          constant:-18.0],
++    [mOverlayDurationLabel.topAnchor constraintEqualToAnchor:mOverlayProgressSlider.bottomAnchor
++                                                     constant:4.0],
++    [mOverlayDurationLabel.widthAnchor constraintGreaterThanOrEqualToConstant:48.0],
++  ]];
++}
++
++- (void)hidePlayerOverlay {
++  if (!mOverlayWindow) {
++    return;
++  }
++  [mOverlayCloseButton removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
++  [mOverlayPlayPauseButton removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
++  [mOverlayProgressSlider removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
++  [mOverlayTopBar removeFromSuperview];
++  [mOverlayTopBar release];
++  mOverlayTopBar = nil;
++  [mOverlayCenterContainer removeFromSuperview];
++  [mOverlayCenterContainer release];
++  mOverlayCenterContainer = nil;
++  [mOverlayBottomBar removeFromSuperview];
++  [mOverlayBottomBar release];
++  mOverlayBottomBar = nil;
++  [mOverlayCloseButton release];
++  mOverlayCloseButton = nil;
++  [mOverlayPlayPauseButton release];
++  mOverlayPlayPauseButton = nil;
++  [mOverlayProgressSlider release];
++  mOverlayProgressSlider = nil;
++  [mOverlayCurrentTimeLabel release];
++  mOverlayCurrentTimeLabel = nil;
++  [mOverlayDurationLabel release];
++  mOverlayDurationLabel = nil;
++  mOverlayWindow.hidden = YES;
++  mOverlayWindow.rootViewController = nil;
++  [mOverlayWindow release];
++  mOverlayWindow = nil;
++  [mOverlayViewController release];
++  mOverlayViewController = nil;
++  mOverlayControlsVisible = NO;
++  mIsScrubbing = NO;
++}
++
++- (void)updateOverlayControls {
++  if (!mOverlayWindow) {
++    return;
++  }
++  if (mOverlayPlayPauseButton) {
++    NSString* symbol = mPlayerPaused ? @"play.fill" : @"pause.fill";
++    [mOverlayPlayPauseButton setImage:[UIImage systemImageNamed:symbol]
++                             forState:UIControlStateNormal];
++  }
++  if (mOverlayProgressSlider) {
++    double duration = mGestureDuration > 0.0 ? mGestureDuration : 0.0;
++    mOverlayHasDuration = duration > 0.0;
++    mOverlayProgressSlider.enabled = duration > 0.0;
++    mOverlayProgressSlider.maximumValue = duration > 0.0 ? (float)duration : 1.0f;
++    if (!mIsScrubbing) {
++      mOverlayProgressSlider.value = (float)MAX(0.0, MIN(duration, mGestureCurrentTime));
++    }
++  }
++  [self updateOverlayTimeLabels];
++}
++
++- (void)updateOverlayTimeLabels {
++  if (!mOverlayCurrentTimeLabel || !mOverlayDurationLabel) {
++    return;
++  }
++  double duration = mGestureDuration > 0.0 ? mGestureDuration : 0.0;
++  double current = mIsScrubbing && mOverlayProgressSlider
++                       ? (double)mOverlayProgressSlider.value
++                       : mGestureCurrentTime;
++  mOverlayCurrentTimeLabel.text = GeckoVideoFormatTime(current);
++  mOverlayDurationLabel.text = GeckoVideoFormatTime(duration);
++}
++
++- (void)setControlsVisible:(BOOL)visible animated:(BOOL)animated {
++  if (!mOverlayWindow) {
++    return;
++  }
++  mOverlayControlsVisible = visible;
++  void (^apply)(void) = ^{
++    CGFloat alpha = visible ? 1.0 : 0.0;
++    mOverlayTopBar.alpha = alpha;
++    mOverlayCenterContainer.alpha = alpha;
++    mOverlayBottomBar.alpha = alpha;
++  };
++  if (animated) {
++    [UIView animateWithDuration:0.2 animations:apply];
++  } else {
++    apply();
++  }
++}
++
++- (void)scheduleAutoHideControls {
++  [NSObject cancelPreviousPerformRequestsWithTarget:self
++                                           selector:@selector(autoHideControls)
++                                             object:nil];
++  [self performSelector:@selector(autoHideControls)
++             withObject:nil
++             afterDelay:3.0];
++}
++
++- (void)autoHideControls {
++  if (mIsScrubbing) {
++    [self scheduleAutoHideControls];
++    return;
++  }
++  [self setControlsVisible:NO animated:YES];
++}
++
++- (void)handleOverlaySingleTap:(UITapGestureRecognizer*)recognizer {
++  if (recognizer.state != UIGestureRecognizerStateEnded) {
++    return;
++  }
++  BOOL next = !mOverlayControlsVisible;
++  [self setControlsVisible:next animated:YES];
++  if (next) {
++    [self scheduleAutoHideControls];
++  } else {
++    [NSObject cancelPreviousPerformRequestsWithTarget:self
++                                             selector:@selector(autoHideControls)
++                                               object:nil];
++  }
++}
++
++- (void)togglePlayPause {
++  if (mPlayerPaused) {
++    [self play];
++    mPlayerPaused = NO;
++  } else {
++    [self pause];
++    mPlayerPaused = YES;
++  }
++  [self updateOverlayControls];
++  [self scheduleAutoHideControls];
++}
++
++- (void)handleCloseButton {
++  [self pause];
++  if (mGeckoChild) {
++    DispatchToPage(mGeckoChild, u"GeckoViewContent:ExitFullScreen"_ns,
++                   JS::NullHandleValue);
++  }
++  [self exitToRect:nil];
++}
++
++- (void)handleProgressSliderChanged:(UISlider*)slider {
++  if (!mOverlayHasDuration) {
++    return;
++  }
++  mIsScrubbing = YES;
++  mGestureCurrentTime = (double)slider.value;
++  [self updateOverlayTimeLabels];
++  [NSObject cancelPreviousPerformRequestsWithTarget:self
++                                           selector:@selector(autoHideControls)
++                                             object:nil];
++}
++
++- (void)handleProgressSliderEnded:(UISlider*)slider {
++  if (!mOverlayHasDuration) {
++    return;
++  }
++  mIsScrubbing = NO;
++  double target = (double)slider.value;
++  mGestureCurrentTime = target;
++  [self seekToTime:target];
++  [self updateOverlayTimeLabels];
++  [self scheduleAutoHideControls];
 +}
 +
 +@end

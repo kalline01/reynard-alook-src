@@ -1,14 +1,15 @@
 diff --git a/mobile/android/android-components/components/feature/readerview/src/main/assets/extensions/readerview/readerview-content.js b/mobile/android/android-components/components/feature/readerview/src/main/assets/extensions/readerview/readerview-content.js
-index f4b80ae8ee5cff07d50b7a4e2169744c7e7ad5f2..385708e4ca799f12cb98ca9ebaf34d0617c01bfd 100644
+index f4b80ae8ee5cff07d50b7a4e2169744c7e7ad5f2..9c40ed0b0eac01dd1ac6835635a904f76b79a67f 100644
 --- a/mobile/android/android-components/components/feature/readerview/src/main/assets/extensions/readerview/readerview-content.js
 +++ b/mobile/android/android-components/components/feature/readerview/src/main/assets/extensions/readerview/readerview-content.js
-@@ -44,6 +44,102 @@
+@@ -44,6 +44,107 @@
    return node.clientHeight > 0 && node.clientWidth > 0;
  }
  
 +function collectPageImages() {
 +  const images = [];
 +  const seen = new Set();
++  let totalChars = 0;
 +  const resolveURL = value => {
 +    try {
 +      return new URL(String(value).trim(), document.baseURI).href;
@@ -24,10 +25,13 @@ index f4b80ae8ee5cff07d50b7a4e2169744c7e7ad5f2..385708e4ca799f12cb98ca9ebaf34d06
 +    if (!src || seen.has(src)) {
 +      return;
 +    }
-+    if (!/^(https?:|data:image\/|blob:)/i.test(src)) {
++    if (!/^(https?:|data:image\/)/i.test(src)) {
 +      return;
 +    }
-+    if (src.startsWith("data:") && src.length > 1500000) {
++    if (src.startsWith("data:") && src.length > 60000) {
++      return;
++    }
++    if (images.length >= 80 || totalChars + src.length > 1200000) {
 +      return;
 +    }
 +    const w = Math.round(width || 0);
@@ -36,6 +40,7 @@ index f4b80ae8ee5cff07d50b7a4e2169744c7e7ad5f2..385708e4ca799f12cb98ca9ebaf34d06
 +      return;
 +    }
 +    seen.add(src);
++    totalChars += src.length;
 +    images.push({
 +      url: src,
 +      alt: String(alt || "").slice(0, 200),
@@ -94,7 +99,7 @@ index f4b80ae8ee5cff07d50b7a4e2169744c7e7ad5f2..385708e4ca799f12cb98ca9ebaf34d06
 +    const placeholder = !current || /^data:image\/gif/i.test(current);
 +    const source = placeholder && lazy ? lazy : current || lazy;
 +    push(source, alt, w, h);
-+    if (images.length >= 200) {
++    if (images.length >= 80) {
 +      break;
 +    }
 +  }
@@ -105,7 +110,7 @@ index f4b80ae8ee5cff07d50b7a4e2169744c7e7ad5f2..385708e4ca799f12cb98ca9ebaf34d06
  function connectNativePort() {
    let port = browser.runtime.connectNative("mozacReaderview");
    port.onMessage.addListener(message => {
-@@ -64,6 +160,20 @@
+@@ -64,6 +165,20 @@
            readerable: isReaderable(),
          });
          break;

@@ -62,8 +62,8 @@ final class WebImagesViewController: UIViewController {
         title = NSLocalizedString("Web Images", comment: "")
         view.backgroundColor = .systemGroupedBackground
         configureNavigation()
-        configureCollectionView()
         configureBottomBar()
+        configureCollectionView()
         configureLoadingState()
         startScan()
     }
