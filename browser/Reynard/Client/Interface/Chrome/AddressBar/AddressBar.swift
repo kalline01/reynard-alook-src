@@ -196,7 +196,6 @@ final class AddressBar: UIView {
         }
         button.translatesAutoresizingMaskIntoConstraints = false
         button.tintColor = .secondaryLabel
-        button.presentsMenuOnTouchUp = true
         button.isUserInteractionEnabled = false
         return button
     }()
@@ -812,7 +811,7 @@ final class AddressBar: UIView {
         addGestureRecognizer(tapGesture)
         addressBarContent.addInteraction(UIContextMenuInteraction(delegate: self))
         textField.addTarget(self, action: #selector(textFieldDidChange), for: .editingChanged)
-        leadingButton.addTarget(self, action: #selector(handleReaderButtonTap), for: .touchUpInside)
+        leadingButton.addTarget(self, action: #selector(handleLeadingButtonTap), for: .touchUpInside)
         leadingButton.addGestureRecognizer(
             UILongPressGestureRecognizer(
                 target: self, action: #selector(handleLeadingButtonLongPress)))
@@ -970,9 +969,12 @@ final class AddressBar: UIView {
         }
     }
 
-    @objc private func handleReaderButtonTap() {
-        guard isReaderActive else { return }
-        delegate?.addressBarDidRequestReader(self)
+    @objc private func handleLeadingButtonTap() {
+        if isReaderActive {
+            delegate?.addressBarDidRequestReader(self)
+            return
+        }
+        delegate?.addressBarDidRequestWebsiteSettings(self)
     }
 
     @objc private func handleLeadingButtonLongPress(_ recognizer: UILongPressGestureRecognizer) {
@@ -1011,12 +1013,17 @@ final class AddressBar: UIView {
         }
 
         leadingButton.tintColor = .label
-        leadingButton.setImage(
-            UIImage(
-                named: isReaderActive ? "reynard.text.page" : "reynard.list.bullet.below.rectangle"),
-            for: .normal)
-        leadingButton.setMenuPreservingPresentation(isReaderActive ? nil : addonsMenu)
-        leadingButton.isUserInteractionEnabled = isReaderActive || addonsMenu != nil
+        let leadingImage: UIImage?
+        if isReaderActive {
+            leadingImage = UIImage(named: "reynard.text.page")
+        } else {
+            leadingImage = UIImage(
+                systemName: "checkmark.shield",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))
+        }
+        leadingButton.setImage(leadingImage, for: .normal)
+        leadingButton.setMenuPreservingPresentation(nil)
+        leadingButton.isUserInteractionEnabled = true
     }
 
     private func applyTrailingButtonState(_ state: TrailingButtonState) {

@@ -9,8 +9,6 @@ import UIKit
 
 final class SettingsViewController: SettingsTableViewController {
     enum Section: Int, CaseIterable {
-        case updates
-        case jit
         case general
         case quick
         case privacy
@@ -20,10 +18,6 @@ final class SettingsViewController: SettingsTableViewController {
         
         var text: SettingsSectionText {
             switch self {
-            case .updates:
-                return SettingsSectionText(headerTitle: NSLocalizedString("Update Available", comment: ""))
-            case .jit:
-                return SettingsSectionText(headerTitle: NSLocalizedString("JIT", comment: ""))
             case .general:
                 return SettingsSectionText(headerTitle: NSLocalizedString("General", comment: ""))
             case .quick:
@@ -40,8 +34,6 @@ final class SettingsViewController: SettingsTableViewController {
         }
     }
     
-    private let updatesSection = UpdatesSettingsSection()
-    private let jitSection = JITSettingsSection()
     private let generalSection = GeneralSettingsSection()
     private let quickSection = QuickSettingsSection()
     private let privacySection = PrivacySettingsSection()
@@ -49,24 +41,10 @@ final class SettingsViewController: SettingsTableViewController {
     private let advancedSection = AdvancedSettingsSection()
     private let aboutSection = AboutSettingsSection()
     
-    private var allowUpdate: Bool {
-        let unsandboxed = getEntitlementValue("com.apple.private.security.no-sandbox")
-        return !unsandboxed || BrowserUpdates.shared.installedThroughTrollStore
-    }
+    var isStandalonePresentation = false
     
     var displayedSections: [Section] {
-        var hiddenSections: Set<Section> = []
-        let unsandboxed = getEntitlementValue("com.apple.private.security.no-sandbox")
-        
-        if !BrowserUpdates.shared.hasUpdate {
-            hiddenSections.insert(.updates)
-        }
-        
-        if unsandboxed {
-            hiddenSections.insert(.jit)
-        }
-        
-        return Section.allCases.filter { !hiddenSections.contains($0) }
+        return Section.allCases
     }
     
     // MARK: - Lifecycle
@@ -82,15 +60,15 @@ final class SettingsViewController: SettingsTableViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        observeJITMode()
         observeAppUpdate()
-        jitSection.refreshDisplayedState()
         quickSection.refreshDisplayedState()
+        if isStandalonePresentation {
+            installCloseButtonIfNeeded()
+        }
     }
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        jitSection.refreshDisplayedState()
         quickSection.refreshDisplayedState()
         tableView.reloadData()
     }
@@ -107,10 +85,6 @@ final class SettingsViewController: SettingsTableViewController {
         }
         
         switch displayedSections[section] {
-        case .updates:
-            return updatesSection.rowCount(allowUpdate: allowUpdate)
-        case .jit:
-            return jitSection.rowCount
         case .general:
             return generalSection.rowCount
         case .quick:
@@ -132,14 +106,6 @@ final class SettingsViewController: SettingsTableViewController {
         }
         
         switch displayedSections[indexPath.section] {
-        case .updates:
-            return updatesSection.cell(
-                at: indexPath.row,
-                allowUpdate: allowUpdate,
-                tintColor: view.tintColor
-            )
-        case .jit:
-            return jitSection.cell(at: indexPath.row, tintColor: view.tintColor)
         case .general:
             return generalSection.cell(at: indexPath.row)
         case .quick:
@@ -173,10 +139,6 @@ final class SettingsViewController: SettingsTableViewController {
         }
         
         switch displayedSections[indexPath.section] {
-        case .updates:
-            updatesSection.selectRow(at: indexPath.row, allowUpdate: allowUpdate, from: self)
-        case .jit:
-            jitSection.selectRow(at: indexPath.row, from: self)
         case .general:
             generalSection.selectRow(at: indexPath.row, from: self)
         case .quick:
@@ -199,51 +161,37 @@ final class SettingsViewController: SettingsTableViewController {
         return displayedSections[section].text
     }
     
-    override func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
-        guard displayedSections.indices.contains(section) else {
-            return nil
-        }
-        
-        switch displayedSections[section] {
-        case .updates where !allowUpdate:
-            return updatesSection.unsupportedUpdatesFooterView()
-        case .updates where BrowserUpdates.shared.installedThroughTrollStore:
-            return updatesSection.trollStoreFooterView()
-        case .jit:
-            return jitSection.footerView()
-        default:
-            return nil
-        }
-    }
-    
-    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        guard displayedSections.indices.contains(indexPath.section),
-              displayedSections[indexPath.section] == .updates else {
-            return UITableView.automaticDimension
-        }
-        
-        return updatesSection.rowHeight(at: indexPath.row, allowUpdate: allowUpdate, in: tableView)
-    }
-    
     // MARK: - View Setup
     
     private func configureViewController() {
         title = NSLocalizedString("Settings", comment: "")
-        jitSection.attach(to: self)
     }
     
-    private func observeJITMode() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(syncJITModeBanner(_:)),
-            name: .jitlessModeDidActivate,
-            object: nil
+    private func installCloseButtonIfNeeded() {
+        if #available(iOS 26.0, *) {
+            let button = UIBarButtonItem(
+                barButtonSystemItem: .close,
+                target: self,
+                action: #selector(closeSettings)
+            )
+            button.tintColor = .label
+            navigationItem.rightBarButtonItem = button
+            return
+        }
+        
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .done,
+            target: self,
+            action: #selector(closeSettings)
         )
     }
     
-    @objc private func syncJITModeBanner(_ notification: Notification) {
-        jitSection.refreshDisplayedState()
-        tableView.reloadData()
+    @objc private func closeSettings() {
+        if let navigationController, navigationController.presentingViewController != nil {
+            navigationController.dismiss(animated: true)
+            return
+        }
+        dismiss(animated: true)
     }
     
     private func observeAppUpdate() {
@@ -270,18 +218,5 @@ final class SettingsViewController: SettingsTableViewController {
             at: [IndexPath(row: 0, section: section)],
             with: .automatic
         )
-    }
-    
-}
-
-// MARK: - UIDocumentPickerDelegate
-
-extension SettingsViewController: UIDocumentPickerDelegate {
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else {
-            return
-        }
-        
-        jitSection.savePairingFile(from: url)
     }
 }

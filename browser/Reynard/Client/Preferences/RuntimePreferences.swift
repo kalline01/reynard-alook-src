@@ -70,6 +70,11 @@ enum RuntimePreferences {
         WebsiteAppearancePolicyController.applyForceDarkMode()
         WebsiteAppearancePolicyController.applyBlockImages()
         
+        // Native full-screen video player
+        GeckoRuntime.setDefaultPrefs([
+            "widget.uikit.video.native_player": Prefs.VideoSettings.nativeFullScreenPlayer
+        ])
+        
         // HTTPS-only mode
         HTTPSOnlyModePolicyController.applyHTTPSOnlyMode()
         

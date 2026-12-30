@@ -222,10 +222,8 @@ final class BottomToolbar: UIView {
     }
     
     func setMenuButtonIndicatesUpdate(_ hasUpdate: Bool) {
-        button(for: .library).setImage(
-            hasUpdate ? UIImage(named: "reynard.ellipsis.circle.badge") : UIImage(named: "reynard.ellipsis.circle"),
-            for: .normal
-        )
+        // The menu button uses the Alook-style three-line icon and does not
+        // change appearance when an app update is available.
     }
     
     func setAddressBarDockOffset(_ offset: CGFloat) {

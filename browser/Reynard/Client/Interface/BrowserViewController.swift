@@ -592,7 +592,7 @@ final class BrowserViewController: UIViewController {
         }
         
         browserChrome.onLibrary = { [weak self] in
-            self?.presentLibrary()
+            self?.presentBottomMenu()
         }
         browserChrome.onHistory = { [weak self] in
             self?.presentLibrary(initialSection: .history)

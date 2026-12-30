@@ -13,9 +13,8 @@ final class AboutSettingsSection {
         case experimentalFeatures
         case appVersion
         case engineVersion
+        case checkForUpdates
         case sourceCode
-        case supportProject
-        case githubProfile
     }
     
     private var showsExperimentalFeatures = false
@@ -58,12 +57,18 @@ final class AboutSettingsSection {
             return valueCell(title: NSLocalizedString("Reynard Browser", comment: ""), value: "\(version) (\(build))")
         case .engineVersion:
             return valueCell(title: NSLocalizedString("Engine Version", comment: ""), value: GeckoRuntime.version)
+        case .checkForUpdates:
+            if BrowserUpdates.shared.hasUpdate {
+                let cell = SettingsTableViewCell(style: .value1, reuseIdentifier: nil)
+                cell.textLabel?.text = NSLocalizedString("Check for Updates", comment: "")
+                cell.detailTextLabel?.text = NSLocalizedString("Update Available", comment: "")
+                cell.detailTextLabel?.textColor = .systemBlue
+                cell.accessoryType = .disclosureIndicator
+                return cell
+            }
+            return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Check for Updates", comment: ""))
         case .sourceCode:
             return linkCell(title: NSLocalizedString("View Source Code", comment: ""))
-        case .supportProject:
-            return linkCell(title: NSLocalizedString("Support The Project", comment: ""))
-        case .githubProfile:
-            return linkCell(title: NSLocalizedString("GitHub - @minh-ton", comment: ""))
         }
     }
     
@@ -81,6 +86,14 @@ final class AboutSettingsSection {
             return
         }
         
+        if row == .checkForUpdates {
+            viewController.navigationController?.pushViewController(
+                UpdatesPreferencesViewController(),
+                animated: true
+            )
+            return
+        }
+        
         if let url = url(for: row) {
             LibrarySharedUtils.openLinkInBrowser(url.absoluteString, from: viewController)
         }
@@ -89,12 +102,8 @@ final class AboutSettingsSection {
     private func url(for row: Row) -> URL? {
         switch row {
         case .sourceCode:
-            return URL(string: "https://github.com/minh-ton/reynard-browser")
-        case .supportProject:
-            return URL(string: "https://buymeacoffee.com/hnimnot")
-        case .githubProfile:
-            return URL(string: "https://github.com/minh-ton")
-        case .experimentalFeatures, .appVersion, .engineVersion:
+            return URL(string: "https://github.com/kalline01/reynard-alook-src")
+        case .experimentalFeatures, .appVersion, .engineVersion, .checkForUpdates:
             return nil
         }
     }

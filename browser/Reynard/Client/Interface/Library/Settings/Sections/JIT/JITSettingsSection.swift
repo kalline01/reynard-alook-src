@@ -145,7 +145,7 @@ final class JITSettingsSection: NSObject {
             picker = UIDocumentPickerViewController(documentTypes: allowedPairingDocumentTypeIdentifiers(), in: .import)
         }
         
-        picker.delegate = settingsController
+        picker.delegate = self
         picker.allowsMultipleSelection = false
         viewController.present(picker, animated: true)
     }
@@ -346,4 +346,13 @@ private func installPairingFile(from downloadLocation: URL) throws {
     
     try fileManager.copyItem(at: normalizedSourceURL, to: normalizedDestinationURL)
     Prefs.JITSettings.isJITEnabled = false
+}
+
+extension JITSettingsSection: UIDocumentPickerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else {
+            return
+        }
+        savePairingFile(from: url)
+    }
 }

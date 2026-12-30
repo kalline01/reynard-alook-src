@@ -105,6 +105,15 @@ final class BrowserPreferences {
             key("AppearanceSettings", "swipeAddressBarUpEnabled"): true,
             key("AppearanceSettings", "swipeAnywhereBackEnabled"): true,
 
+            // Video
+            key("VideoSettings", "fullScreenGesturesEnabled"): true,
+            key("VideoSettings", "doubleTapSeekSeconds"): 10,
+            key("VideoSettings", "longPressSpeed"): 2.0,
+            key("VideoSettings", "nativeFullScreenPlayer"): true,
+
+            // Translation
+            key("TranslationSettings", "targetLanguage"): "zh-CN",
+
             // Website
             key("WebsiteSettings", "forceDarkMode"): false,
             key("WebsiteSettings", "blockImages"): false,
@@ -1136,6 +1145,10 @@ final class BrowserPreferences {
                       let items = try? JSONDecoder().decode([ToolbarItem].self, from: data) else {
                     return ToolbarPlacement.bottomToolbar.defaultItems
                 }
+                let legacyDefault: [ToolbarItem] = [.back, .forward, .home, .tabOverview, .library]
+                if items == legacyDefault {
+                    return ToolbarPlacement.bottomToolbar.defaultItems
+                }
                 return items
             }
             set {
@@ -1177,6 +1190,62 @@ final class BrowserPreferences {
             }
             set {
                 prefs.set(newValue, forSetting: "WebsiteSettings", key: "blockImages")
+            }
+        }
+    }
+    
+    // MARK: - Video
+    
+    struct VideoSettings {
+        static var fullScreenGesturesEnabled: Bool {
+            get {
+                prefs.bool(forSetting: "VideoSettings", key: "fullScreenGesturesEnabled")
+            }
+            set {
+                prefs.set(newValue, forSetting: "VideoSettings", key: "fullScreenGesturesEnabled")
+            }
+        }
+        
+        static var doubleTapSeekSeconds: Int {
+            get {
+                let value = prefs.integer(forSetting: "VideoSettings", key: "doubleTapSeekSeconds")
+                return value > 0 ? value : 10
+            }
+            set {
+                prefs.set(newValue, forSetting: "VideoSettings", key: "doubleTapSeekSeconds")
+            }
+        }
+        
+        static var longPressSpeed: Double {
+            get {
+                let value = prefs.double(forSetting: "VideoSettings", key: "longPressSpeed")
+                return value > 0 ? value : 2.0
+            }
+            set {
+                prefs.set(newValue, forSetting: "VideoSettings", key: "longPressSpeed")
+            }
+        }
+        
+        static var nativeFullScreenPlayer: Bool {
+            get {
+                prefs.bool(forSetting: "VideoSettings", key: "nativeFullScreenPlayer")
+            }
+            set {
+                prefs.set(newValue, forSetting: "VideoSettings", key: "nativeFullScreenPlayer")
+            }
+        }
+    }
+    
+    // MARK: - Translation
+    
+    struct TranslationSettings {
+        static var targetLanguage: String {
+            get {
+                let value = prefs.string(forSetting: "TranslationSettings", key: "targetLanguage") ?? ""
+                return value.isEmpty ? "zh-CN" : value
+            }
+            set {
+                prefs.set(newValue, forSetting: "TranslationSettings", key: "targetLanguage")
             }
         }
     }

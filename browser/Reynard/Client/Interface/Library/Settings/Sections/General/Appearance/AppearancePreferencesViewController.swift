@@ -14,7 +14,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         case toolbar
         case gestures
         case tabs
-        case website
         
         var text: SettingsSectionText {
             switch self {
@@ -28,11 +27,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
                 return SettingsSectionText(headerTitle: NSLocalizedString("Gestures", comment: ""))
             case .tabs:
                 return SettingsSectionText(headerTitle: NSLocalizedString("Tabs", comment: ""))
-            case .website:
-                return SettingsSectionText(
-                    headerTitle: NSLocalizedString("Websites", comment: ""),
-                    footerTitle: NSLocalizedString("Applies after restarting the app", comment: "")
-                )
             }
         }
     }
@@ -48,8 +42,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         case swipeAddressBarUp
         case swipeAnywhereBack
         case landscapeTabBar
-        case forceDarkMode
-        case blockImages
     }
     
     private let showFullWebsiteAddressSwitch = UISwitch()
@@ -59,8 +51,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
     private let swipeAddressBarUpSwitch = UISwitch()
     private let swipeAnywhereBackSwitch = UISwitch()
     private let landscapeTabBarSwitch = UISwitch()
-    private let forceDarkModeSwitch = UISwitch()
-    private let blockImagesSwitch = UISwitch()
     private var displayedAddressBarPosition = Prefs.AppearanceSettings.addressBarPosition
     
     private var displayedSections: [Section] {
@@ -175,18 +165,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
             cell.selectionStyle = .none
             cell.accessoryView = swipeAnywhereBackSwitch
             return cell
-        case .forceDarkMode:
-            let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
-            cell.textLabel?.text = NSLocalizedString("Force Dark Mode on Websites", comment: "")
-            cell.selectionStyle = .none
-            cell.accessoryView = forceDarkModeSwitch
-            return cell
-        case .blockImages:
-            let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
-            cell.textLabel?.text = NSLocalizedString("Block Images", comment: "")
-            cell.selectionStyle = .none
-            cell.accessoryView = blockImagesSwitch
-            return cell
         case .landscapeTabBar:
             let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
             cell.textLabel?.text = NSLocalizedString("Show Tab Bar in Landscape", comment: "")
@@ -216,8 +194,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         swipeAddressBarUpSwitch.addTarget(self, action: #selector(swipeAddressBarUpSwitchDidChange), for: .valueChanged)
         swipeAnywhereBackSwitch.addTarget(self, action: #selector(swipeAnywhereBackSwitchDidChange), for: .valueChanged)
         landscapeTabBarSwitch.addTarget(self, action: #selector(landscapeTabBarSwitchDidChange), for: .valueChanged)
-        forceDarkModeSwitch.addTarget(self, action: #selector(forceDarkModeSwitchDidChange), for: .valueChanged)
-        blockImagesSwitch.addTarget(self, action: #selector(blockImagesSwitchDidChange), for: .valueChanged)
     }
     
     private func refreshDisplayedState() {
@@ -228,8 +204,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         swipeAddressBarUpSwitch.isOn = Prefs.AppearanceSettings.swipeAddressBarUpEnabled
         swipeAnywhereBackSwitch.isOn = Prefs.AppearanceSettings.swipeAnywhereBackEnabled
         landscapeTabBarSwitch.isOn = Prefs.AppearanceSettings.showsLandscapeTabBar
-        forceDarkModeSwitch.isOn = Prefs.WebsiteSettings.forceDarkMode
-        blockImagesSwitch.isOn = Prefs.WebsiteSettings.blockImages
     }
     
     @objc private func showFullWebsiteAddressSwitchDidChange() {
@@ -259,14 +233,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
     
     @objc private func landscapeTabBarSwitchDidChange() {
         Prefs.AppearanceSettings.showsLandscapeTabBar = landscapeTabBarSwitch.isOn
-    }
-    
-    @objc private func forceDarkModeSwitchDidChange() {
-        Prefs.WebsiteSettings.forceDarkMode = forceDarkModeSwitch.isOn
-    }
-    
-    @objc private func blockImagesSwitchDidChange() {
-        Prefs.WebsiteSettings.blockImages = blockImagesSwitch.isOn
     }
     
     @objc private func addressBarPositionDidChange() {
@@ -326,8 +292,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
                 return []
             }
             return [.landscapeTabBar]
-        case .website:
-            return [.forceDarkMode, .blockImages]
         }
     }
 }

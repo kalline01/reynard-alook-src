@@ -52,7 +52,7 @@ enum ToolbarItem: String, CaseIterable, Codable {
         case .forward: return "reynard.chevron.forward"
         case .home: return "house"
         case .share: return "reynard.square.and.arrow.up"
-        case .library: return "reynard.ellipsis.circle"
+        case .library: return "line.3.horizontal"
         case .tabOverview: return "reynard.square.on.square"
         case .newTab: return "reynard.plus"
         case .history: return "reynard.clock"
@@ -78,7 +78,7 @@ enum ToolbarPlacement {
     
     var defaultItems: [ToolbarItem] {
         switch self {
-        case .bottomToolbar: return [.back, .forward, .home, .tabOverview, .library]
+        case .bottomToolbar: return [.back, .forward, .library, .tabOverview, .home]
         case .topToolbar: return [.share, .newTab, .tabOverview]
         }
     }

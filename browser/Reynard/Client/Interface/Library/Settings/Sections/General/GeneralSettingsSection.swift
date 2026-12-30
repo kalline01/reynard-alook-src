@@ -15,6 +15,8 @@ struct GeneralSettingsSection {
         case newTab
         case homepage
         case languages
+        case videoGestures
+        case translation
         case appearance
     }
     
@@ -40,6 +42,10 @@ struct GeneralSettingsSection {
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Homepage", comment: ""))
         case .languages:
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Languages", comment: ""))
+        case .videoGestures:
+            return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Video & Gestures", comment: ""))
+        case .translation:
+            return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Translation", comment: ""))
         case .appearance:
             return SettingsViewUtils.disclosureCell(title: NSLocalizedString("Appearance", comment: ""))
         }
@@ -64,6 +70,10 @@ struct GeneralSettingsSection {
             destination = HomepagePreferencesViewController()
         case .languages:
             destination = LanguagesPreferencesViewController()
+        case .videoGestures:
+            destination = VideoGesturesPreferencesViewController()
+        case .translation:
+            destination = TranslationPreferencesViewController()
         case .appearance:
             destination = AppearancePreferencesViewController()
         }
