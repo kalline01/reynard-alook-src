@@ -19,6 +19,7 @@ final class WebImagesViewController: UIViewController {
     }
     
     private let sourceTab: Tab
+    private let readerMode: ReaderModeController
     private let requestId = UUID().uuidString
     private var items: [Item] = []
     private var hasReceivedResult = false
@@ -46,8 +47,9 @@ final class WebImagesViewController: UIViewController {
     private let countLabel = UILabel()
     private let saveButton = UIButton(type: .system)
     
-    init(tab: Tab) {
+    init(tab: Tab, readerMode: ReaderModeController) {
         self.sourceTab = tab
+        self.readerMode = readerMode
         super.init(nibName: nil, bundle: nil)
     }
     
