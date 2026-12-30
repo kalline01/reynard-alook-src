@@ -1,0 +1,128 @@
+diff --git a/mobile/android/android-components/components/feature/readerview/src/main/assets/extensions/readerview/readerview-content.js b/mobile/android/android-components/components/feature/readerview/src/main/assets/extensions/readerview/readerview-content.js
+index f4b80ae8ee5cff07d50b7a4e2169744c7e7ad5f2..385708e4ca799f12cb98ca9ebaf34d0617c01bfd 100644
+--- a/mobile/android/android-components/components/feature/readerview/src/main/assets/extensions/readerview/readerview-content.js
++++ b/mobile/android/android-components/components/feature/readerview/src/main/assets/extensions/readerview/readerview-content.js
+@@ -44,6 +44,102 @@
+   return node.clientHeight > 0 && node.clientWidth > 0;
+ }
+ 
++function collectPageImages() {
++  const images = [];
++  const seen = new Set();
++  const resolveURL = value => {
++    try {
++      return new URL(String(value).trim(), document.baseURI).href;
++    } catch (e) {
++      return "";
++    }
++  };
++  const push = (rawSrc, alt, width, height) => {
++    if (!rawSrc) {
++      return;
++    }
++    const src = resolveURL(rawSrc);
++    if (!src || seen.has(src)) {
++      return;
++    }
++    if (!/^(https?:|data:image\/|blob:)/i.test(src)) {
++      return;
++    }
++    if (src.startsWith("data:") && src.length > 1500000) {
++      return;
++    }
++    const w = Math.round(width || 0);
++    const h = Math.round(height || 0);
++    if (w > 0 && h > 0 && w < 48 && h < 48) {
++      return;
++    }
++    seen.add(src);
++    images.push({
++      url: src,
++      alt: String(alt || "").slice(0, 200),
++      width: w,
++      height: h,
++    });
++  };
++
++  let nodes = [];
++  try {
++    nodes = document.images ? Array.from(document.images) : [];
++  } catch (e) {
++    return images;
++  }
++
++  for (const img of nodes) {
++    let current = "";
++    try {
++      current = img.currentSrc || img.src || "";
++    } catch (e) {}
++    let lazy = "";
++    for (const attr of [
++      "data-src",
++      "data-original",
++      "data-lazy-src",
++      "data-url",
++      "data-echo",
++    ]) {
++      if (lazy) {
++        break;
++      }
++      try {
++        lazy = img.getAttribute(attr) || "";
++      } catch (e) {}
++    }
++
++    let natW = 0;
++    let natH = 0;
++    let attrW = 0;
++    let attrH = 0;
++    let dispW = 0;
++    let dispH = 0;
++    let alt = "";
++    try {
++      natW = img.naturalWidth || 0;
++      natH = img.naturalHeight || 0;
++      attrW = parseInt(img.getAttribute("width"), 10) || 0;
++      attrH = parseInt(img.getAttribute("height"), 10) || 0;
++      dispW = img.clientWidth || 0;
++      dispH = img.clientHeight || 0;
++      alt = img.alt || "";
++    } catch (e) {}
++
++    const w = natW || attrW || dispW;
++    const h = natH || attrH || dispH;
++    const placeholder = !current || /^data:image\/gif/i.test(current);
++    const source = placeholder && lazy ? lazy : current || lazy;
++    push(source, alt, w, h);
++    if (images.length >= 200) {
++      break;
++    }
++  }
++
++  return images;
++}
++
+ function connectNativePort() {
+   let port = browser.runtime.connectNative("mozacReaderview");
+   port.onMessage.addListener(message => {
+@@ -64,6 +160,20 @@
+           readerable: isReaderable(),
+         });
+         break;
++      case "collectPageImages": {
++        let images = [];
++        try {
++          images = collectPageImages();
++        } catch (e) {
++          images = [];
++        }
++        port.postMessage({
++          type: "pageImages",
++          requestId: String(message.requestId || ""),
++          images,
++        });
++        break;
++      }
+       default:
+         console.error(`Received unsupported action ${message.action}`);
+     }

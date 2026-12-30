@@ -154,12 +154,6 @@ public class GeckoSession {
     }
     public lazy var mediaSession = MediaSession(session: self)
     
-    lazy var pageImagesHandler = PageImagesSessionHandler(session: self)
-    public var pageImagesDelegate: PageImagesDelegate? {
-        get { pageImagesHandler.delegate }
-        set { pageImagesHandler.delegate = newValue }
-    }
-    
     public func notifyScreenOrientationChanged(to orientation: UIInterfaceOrientation) {
         window?.updateScreenOrientation(orientation.rawValue)
     }
@@ -179,7 +173,6 @@ public class GeckoSession {
         printHandler,
         selectionActionHandler,
         mediaSessionHandler,
-        pageImagesHandler,
     ]
     
     // MARK: - Lifecycle
@@ -604,13 +597,6 @@ public class GeckoSession {
     }
     
     // MARK: - Selection Actions
-    
-    public func collectPageImages(requestId: String) {
-        dispatcher.dispatch(
-            type: "GeckoView:CollectPageImages",
-            message: ["requestId": requestId]
-        )
-    }
     
     public func executeSelectionAction(actionId: String, commandId: String) {
         dispatcher.dispatch(

@@ -17,6 +17,13 @@ enum ReaderViewColorScheme: String, CaseIterable, Equatable {
     case dark
 }
 
+struct WebPageImageInfo {
+    let url: String
+    let alt: String
+    let width: Int
+    let height: Int
+}
+
 struct ReaderViewAppearance {
     static let minimumFontSizeStep = 1
     static let maximumFontSizeStep = 9
@@ -66,6 +73,7 @@ final class ReaderModeController: AddonMessageDelegate, AddonPortDelegate {
     private var extensionBaseURL: String?
     private var contentPorts: [ObjectIdentifier: AddonPort] = [:]
     private var activePorts: [ObjectIdentifier: AddonPort] = [:]
+    private var pageImageRequests: [ObjectIdentifier: (requestId: String, completion: ([WebPageImageInfo]) -> Void)] = [:]
     
     private var appearance: ReaderViewAppearance {
         ReaderViewAppearance(
@@ -258,6 +266,25 @@ final class ReaderModeController: AddonMessageDelegate, AddonPortDelegate {
         return engineURL
     }
     
+    func collectPageImages(
+        in session: GeckoSession,
+        requestId: String,
+        completion: @escaping ([WebPageImageInfo]) -> Void
+    ) {
+        let sessionID = ObjectIdentifier(session)
+        guard let port = contentPorts[sessionID] else {
+            DispatchQueue.main.async {
+                completion([])
+            }
+            return
+        }
+        pageImageRequests[sessionID] = (requestId: requestId, completion: completion)
+        port.postMessage([
+            "action": "collectPageImages",
+            "requestId": requestId,
+        ])
+    }
+    
     func addonPortDidConnect(_ port: AddonPort) {
         guard port.sender.extensionID == Self.extensionID,
               port.sender.isTopLevel else {
@@ -289,6 +316,32 @@ final class ReaderModeController: AddonMessageDelegate, AddonPortDelegate {
         guard let payload = message as? [String: Any?],
               let session = port.sender.session,
               let tab = delegate?.readerModeController(self, tabFor: session) else {
+            return
+        }
+        
+        if let type = payload["type"] as? String, type == "pageImages" {
+            let requestId = payload["requestId"] as? String ?? ""
+            let sessionID = port.sender.sessionIdentifier
+            guard let pending = pageImageRequests[sessionID],
+                  pending.requestId == requestId else {
+                return
+            }
+            pageImageRequests.removeValue(forKey: sessionID)
+            var images: [WebPageImageInfo] = []
+            if let raw = payload["images"] as? [[String: Any]] {
+                for entry in raw {
+                    guard let url = entry["url"] as? String, !url.isEmpty else {
+                        continue
+                    }
+                    let alt = entry["alt"] as? String ?? ""
+                    let width = (entry["width"] as? NSNumber)?.intValue ?? 0
+                    let height = (entry["height"] as? NSNumber)?.intValue ?? 0
+                    images.append(WebPageImageInfo(url: url, alt: alt, width: width, height: height))
+                }
+            }
+            DispatchQueue.main.async {
+                pending.completion(images)
+            }
             return
         }
         
@@ -326,6 +379,11 @@ final class ReaderModeController: AddonMessageDelegate, AddonPortDelegate {
         let sessionID = port.sender.sessionIdentifier
         if contentPorts[sessionID] === port {
             contentPorts.removeValue(forKey: sessionID)
+            if let pending = pageImageRequests.removeValue(forKey: sessionID) {
+                DispatchQueue.main.async {
+                    pending.completion([])
+                }
+            }
         }
         if activePorts[sessionID] === port {
             activePorts.removeValue(forKey: sessionID)

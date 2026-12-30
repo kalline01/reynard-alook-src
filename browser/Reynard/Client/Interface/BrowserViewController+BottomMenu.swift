@@ -384,7 +384,7 @@ extension BrowserViewController {
               URL(string: urlString)?.host != nil else {
             return
         }
-        let controller = WebImagesViewController(tab: tab)
+        let controller = WebImagesViewController(tab: tab, readerMode: tabManager.readerMode)
         presentContentModal(controller)
     }
     

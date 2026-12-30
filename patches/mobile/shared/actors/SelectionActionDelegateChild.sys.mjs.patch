@@ -1,5 +1,5 @@
 diff --git a/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs b/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
-index 6d21d73..d70600e 100644
+index 6d21d73630db8e0cac89b51e108dae05c99dd826..9c56f9968b43119963ee5e5d1c59dac2e74e37ee 100644
 --- a/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
 +++ b/mobile/shared/actors/SelectionActionDelegateChild.sys.mjs
 @@ -2,6 +2,7 @@
@@ -10,136 +10,7 @@ index 6d21d73..d70600e 100644
  import { GeckoViewActorChild } from "resource://gre/modules/GeckoViewActorChild.sys.mjs";
  
  const MAGNIFIER_PREF = "layout.accessiblecaret.magnifier.enabled";
-@@ -138,8 +139,128 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
-     switch (name) {
-       case "ExecuteSelectionAction": {
-         this._actionCallback(data);
-+        break;
-+      }
-+      case "CollectPageImages": {
-+        this.sendAsyncMessage("GeckoView:PageImages", {
-+          requestId: String(data?.requestId ?? ""),
-+          images: this._collectPageImages(),
-+        });
-+      }
-+    }
-+  }
-+
-+  _collectPageImages() {
-+    let doc;
-+    try {
-+      doc = this.contentWindow?.document;
-+    } catch (e) {
-+      return [];
-+    }
-+    if (!doc) {
-+      return [];
-+    }
-+
-+    const absURL = value => {
-+      try {
-+        return new URL(value, doc.baseURI).href;
-+      } catch (e) {
-+        return "";
-+      }
-+    };
-+
-+    const seen = new Set();
-+    const images = [];
-+    const push = (rawSrc, alt, width, height) => {
-+      if (!rawSrc) {
-+        return;
-+      }
-+      let src;
-+      try {
-+        src = absURL(String(rawSrc).trim());
-+      } catch (e) {
-+        return;
-+      }
-+      if (!src || seen.has(src)) {
-+        return;
-+      }
-+      if (!/^(https?:|data:image\/|blob:)/i.test(src)) {
-+        return;
-+      }
-+      if (src.startsWith("data:") && src.length > 1500000) {
-+        return;
-+      }
-+      const w = Math.round(width || 0);
-+      const h = Math.round(height || 0);
-+      if (w > 0 && h > 0 && w < 48 && h < 48) {
-+        return;
-+      }
-+      seen.add(src);
-+      images.push({
-+        url: src,
-+        alt: String(alt || "").slice(0, 200),
-+        width: w,
-+        height: h,
-+      });
-+    };
-+
-+    let imgs = [];
-+    try {
-+      imgs = doc.images ? Array.from(doc.images) : [];
-+    } catch (e) {
-+      imgs = [];
-+    }
-+
-+    for (const img of imgs) {
-+      let current = "";
-+      try {
-+        current = img.currentSrc || img.src || "";
-+      } catch (e) {}
-+      let lazy = "";
-+      for (const attr of [
-+        "data-src",
-+        "data-original",
-+        "data-lazy-src",
-+        "data-url",
-+        "data-echo",
-+      ]) {
-+        if (lazy) {
-+          break;
-+        }
-+        try {
-+          lazy = img.getAttribute(attr) || "";
-+        } catch (e) {}
-+      }
-+
-+      let natW = 0;
-+      let natH = 0;
-+      let attrW = 0;
-+      let attrH = 0;
-+      let dispW = 0;
-+      let dispH = 0;
-+      let alt = "";
-+      try {
-+        natW = img.naturalWidth || 0;
-+        natH = img.naturalHeight || 0;
-+        attrW = parseInt(img.getAttribute("width"), 10) || 0;
-+        attrH = parseInt(img.getAttribute("height"), 10) || 0;
-+        dispW = img.clientWidth || 0;
-+        dispH = img.clientHeight || 0;
-+        alt = img.alt || "";
-+      } catch (e) {}
-+
-+      const w = natW || attrW || dispW;
-+      const h = natH || attrH || dispH;
-+      const isTinyPlaceholder =
-+        !current || /^data:image\/gif/i.test(current);
-+      const source = isTinyPlaceholder && lazy ? lazy : current || lazy;
-+      push(source, alt, w, h);
-+      if (images.length >= 200) {
-+        break;
-       }
-     }
-+
-+    return images;
-   }
- 
-   _performPaste() {
-@@ -271,6 +392,194 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -271,6 +272,194 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
     * Receive and act on AccessibleCarets caret state-change
     * (mozcaretstatechanged and pagehide) events.
     */
@@ -334,7 +205,7 @@ index 6d21d73..d70600e 100644
    handleEvent(aEvent) {
      if (aEvent.type === "pagehide" || aEvent.type === "deactivate") {
        // Hide any selection actions on page hide or deactivate.
-@@ -309,6 +618,63 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -309,6 +498,63 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
  
      debug`handleEvent: ${reason}`;
  
@@ -398,7 +269,7 @@ index 6d21d73..d70600e 100644
      if (this._magnifierEnabled) {
        this._handleMagnifier(aEvent);
      }
-@@ -325,10 +691,10 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -325,10 +571,10 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
          action.predicate.call(this, aEvent)
        );
  
@@ -411,7 +282,7 @@ index 6d21d73..d70600e 100644
          }
          const win = aEvent.target.documentGlobal || aEvent.target;
          const rect = win.windowUtils.toScreenRect(
-@@ -337,11 +703,25 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -337,11 +583,25 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
            boundingRect.width,
            boundingRect.height
          );
@@ -441,7 +312,7 @@ index 6d21d73..d70600e 100644
          };
        })();
  
-@@ -353,6 +733,7 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
+@@ -353,6 +613,7 @@ export class SelectionActionDelegateChild extends GeckoViewActorChild {
          password,
          selection: password ? "" : aEvent.selectedTextContent,
          screenRect,

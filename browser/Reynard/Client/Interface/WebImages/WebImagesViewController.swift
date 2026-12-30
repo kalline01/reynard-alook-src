@@ -63,7 +63,6 @@ final class WebImagesViewController: UIViewController {
         configureCollectionView()
         configureBottomBar()
         configureLoadingState()
-        sourceTab.session.pageImagesDelegate = self
         startScan()
     }
     
@@ -71,9 +70,6 @@ final class WebImagesViewController: UIViewController {
         super.viewWillDisappear(animated)
         if isBeingDismissed || isMovingFromParent {
             timeoutWorkItem?.cancel()
-            if sourceTab.session.pageImagesDelegate === self {
-                sourceTab.session.pageImagesDelegate = nil
-            }
         }
     }
     
@@ -235,7 +231,31 @@ final class WebImagesViewController: UIViewController {
         timeoutWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: workItem)
         
-        sourceTab.session.collectPageImages(requestId: requestId)
+        readerMode.collectPageImages(in: sourceTab.session, requestId: requestId) { [weak self] images in
+            DispatchQueue.main.async {
+                self?.handleCollectedImages(images)
+            }
+        }
+    }
+    
+    private func handleCollectedImages(_ images: [WebPageImageInfo]) {
+        guard !hasReceivedResult else {
+            return
+        }
+        hasReceivedResult = true
+        timeoutWorkItem?.cancel()
+        var seen = Set<String>()
+        var result: [Item] = []
+        for image in images {
+            guard !seen.contains(image.url), let url = URL(string: image.url) else {
+                continue
+            }
+            seen.insert(image.url)
+            result.append(Item(url: url, alt: image.alt, width: image.width, height: image.height))
+        }
+        items = result
+        finishScan()
+        collectionView.reloadData()
     }
     
     private func finishScan() {
@@ -396,30 +416,6 @@ final class WebImagesViewController: UIViewController {
                 continuation.resume(returning: success)
             }
         }
-    }
-}
-
-// MARK: - Page Images Delegate
-
-extension WebImagesViewController: PageImagesDelegate {
-    func onPageImages(session: GeckoSession, requestId: String, images: [PageImageInfo]) {
-        guard requestId == self.requestId, !hasReceivedResult else {
-            return
-        }
-        hasReceivedResult = true
-        timeoutWorkItem?.cancel()
-        var seen = Set<String>()
-        var result: [Item] = []
-        for image in images {
-            guard !seen.contains(image.url), let url = URL(string: image.url) else {
-                continue
-            }
-            seen.insert(image.url)
-            result.append(Item(url: url, alt: image.alt, width: image.width, height: image.height))
-        }
-        items = result
-        finishScan()
-        collectionView.reloadData()
     }
 }
 

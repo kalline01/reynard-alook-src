@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000000..222222222222
 --- /dev/null
 +++ b/widget/uikit/GeckoVideoFullscreenSupport.mm
-@@ -0,0 +1,1738 @@
+@@ -0,0 +1,1965 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -162,6 +162,19 @@ index 000000000000..222222222222
 +  return [NSString stringWithFormat:@"%ld:%02ld", total / 60, total % 60];
 +}
 +
++@interface GeckoVideoFullscreenRootViewController : UIViewController
++@property(nonatomic, assign) UIInterfaceOrientationMask supportedMask;
++@end
++
++@implementation GeckoVideoFullscreenRootViewController
++- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
++  return self.supportedMask ?: UIInterfaceOrientationMaskAllButUpsideDown;
++}
++- (BOOL)shouldAutorotate {
++  return YES;
++}
++@end
++
 +@interface GeckoVideoFullscreenSupport () <AVPlayerViewControllerDelegate,
 +                                           UIGestureRecognizerDelegate>
 +- (void)prepareWithData:(NSDictionary*)data;
@@ -177,6 +190,13 @@ index 000000000000..222222222222
 +- (void)setMuted:(BOOL)muted;
 +- (void)installVideoGestures;
 +- (void)cleanupVideoGestures;
++- (void)detachVideoGestures;
++- (UIView*)activeGestureHostView;
++- (BOOL)touchBelongsToPlayerControl:(UIView*)view host:(UIView*)host;
++- (void)windowDidChangeKey:(NSNotification*)notification;
++- (void)applyFullscreenOrientation;
++- (void)restoreFullscreenOrientation;
++- (void)requestOrientationMask:(UIInterfaceOrientationMask)mask;
 +- (void)handleDoubleTap:(UITapGestureRecognizer*)recognizer;
 +- (void)handlePan:(UIPanGestureRecognizer*)recognizer;
 +- (void)handleLongPress:(UILongPressGestureRecognizer*)recognizer;
@@ -862,6 +882,12 @@ index 000000000000..222222222222
 +  UILongPressGestureRecognizer* mLongPressRecognizer;
 +  MPVolumeView* mVolumeView;
 +  UISlider* mVolumeSlider;
++  UIView* mGestureHostView;
++  UIInterfaceOrientationMask mSavedOrientationMask;
++  UIInterfaceOrientationMask mAppliedOrientationMask;
++  BOOL mHasSavedOrientation;
++  BOOL mVideoLandscape;
++  BOOL mHasVideoDimensions;
 +  UIView* mHUDView;
 +  UIImageView* mHUDIconView;
 +  UILabel* mHUDLabel;
@@ -990,6 +1016,11 @@ index 000000000000..222222222222
 +              [mSnapshotView removeFromSuperview];
 +              mSnapshotView = nil;
 +
++              [self applyFullscreenOrientation];
++              dispatch_async(dispatch_get_main_queue(), ^{
++                [self installVideoGestures];
++              });
++
 +              if (mExitPending) {
 +                [self exitToRect:nil];
 +              }
@@ -1019,8 +1050,8 @@ index 000000000000..222222222222
 +  mPlayerViewController.updatesNowPlayingInfoCenter = NO;
 +  [mPlayerViewController setPlayerController:(AVPlayerController*)forwarder];
 +
-+  UIViewController* rootViewController =
-+      [[[UIViewController alloc] init] autorelease];
++  GeckoVideoFullscreenRootViewController* rootViewController =
++      [[[GeckoVideoFullscreenRootViewController alloc] init] autorelease];
 +  mWindow = [[UIWindow alloc] initWithWindowScene:windowScene];
 +  mWindow.windowLevel = UIWindowLevelNormal + 1;
 +  mWindow.rootViewController = rootViewController;
@@ -1029,7 +1060,16 @@ index 000000000000..222222222222
 +  [rootViewController.view addSubview:mPlayerViewController.view];
 +  [mPlayerViewController didMoveToParentViewController:rootViewController];
 +  mWindow.hidden = NO;
-+  [self installVideoGestures];
++  [[NSNotificationCenter defaultCenter]
++      addObserver:self
++         selector:@selector(windowDidChangeKey:)
++             name:UIWindowDidBecomeKeyNotification
++           object:nil];
++  [[NSNotificationCenter defaultCenter]
++      addObserver:self
++         selector:@selector(windowDidChangeKey:)
++             name:UIWindowDidBecomeVisibleNotification
++           object:nil];
 +
 +  mFrameTarget = new VideoFrameTarget(mVideoLayer);
 +  [self startVideoFrames:video];
@@ -1062,6 +1102,23 @@ index 000000000000..222222222222
 +    double rate = [rateValue doubleValue];
 +    if (isfinite(rate) && rate > 0.01) {
 +      mGesturePlaybackRate = rate;
++    }
++  }
++  id widthValue = state[@"videoWidth"];
++  id heightValue = state[@"videoHeight"];
++  if ([widthValue respondsToSelector:@selector(doubleValue)] &&
++      [heightValue respondsToSelector:@selector(doubleValue)]) {
++    double width = [widthValue doubleValue];
++    double height = [heightValue doubleValue];
++    if (isfinite(width) && isfinite(height) && width > 0.0 && height > 0.0) {
++      BOOL wasLandscape = mVideoLandscape;
++      BOOL hadDimensions = mHasVideoDimensions;
++      mVideoLandscape = width > height;
++      mHasVideoDimensions = YES;
++      if (mState == GeckoVideoFullscreenStateEntered &&
++          (!hadDimensions || wasLandscape != mVideoLandscape)) {
++        [self applyFullscreenOrientation];
++      }
 +    }
 +  }
 +  mGestureHasState = YES;
@@ -1147,6 +1204,7 @@ index 000000000000..222222222222
 +  }
 +
 +  [self cleanupVideoGestures];
++  [self restoreFullscreenOrientation];
 +  mState = GeckoVideoFullscreenStateNone;
 +  if (mGeckoChild) {
 +    mGeckoChild->StopVideoFrames();
@@ -1297,18 +1355,89 @@ index 000000000000..222222222222
 +#pragma mark - Full-Screen Video Gestures
 +
 +- (UIView*)gestureHostView {
-+  return mPlayerViewController ? mPlayerViewController.view : nil;
++  return mGestureHostView;
++}
++
++- (UIView*)activeGestureHostView {
++  UIWindow* topWindow = nil;
++  NSArray<UIWindow*>* windows = [UIApplication sharedApplication].windows;
++  for (UIWindow* window in windows) {
++    if (window.hidden || window.alpha <= 0.01) {
++      continue;
++    }
++    if (window.windowScene && mWindow.windowScene &&
++        window.windowScene != mWindow.windowScene) {
++      continue;
++    }
++    if (!topWindow || window.windowLevel > topWindow.windowLevel ||
++        (window.windowLevel == topWindow.windowLevel && window.isKeyWindow &&
++         !topWindow.isKeyWindow)) {
++      topWindow = window;
++    }
++  }
++  if (topWindow) {
++    return topWindow;
++  }
++  UIWindow* playerWindow = mPlayerViewController.view.window;
++  return playerWindow ? playerWindow : mWindow;
++}
++
++- (void)detachVideoGestures {
++  [NSObject cancelPreviousPerformRequestsWithTarget:self];
++  UIView* host = mGestureHostView;
++  if (mDoubleTapRecognizer) {
++    [host removeGestureRecognizer:mDoubleTapRecognizer];
++    [mDoubleTapRecognizer release];
++    mDoubleTapRecognizer = nil;
++  }
++  if (mPanRecognizer) {
++    [host removeGestureRecognizer:mPanRecognizer];
++    [mPanRecognizer release];
++    mPanRecognizer = nil;
++  }
++  if (mLongPressRecognizer) {
++    [host removeGestureRecognizer:mLongPressRecognizer];
++    [mLongPressRecognizer release];
++    mLongPressRecognizer = nil;
++  }
++  if (mHUDView) {
++    [mHUDView removeFromSuperview];
++    [mHUDView release];
++    mHUDView = nil;
++  }
++  if (mHUDIconView) {
++    [mHUDIconView release];
++    mHUDIconView = nil;
++  }
++  if (mHUDLabel) {
++    [mHUDLabel release];
++    mHUDLabel = nil;
++  }
++  [mGestureHostView release];
++  mGestureHostView = nil;
++}
++
++- (void)windowDidChangeKey:(NSNotification*)notification {
++  if (mState == GeckoVideoFullscreenStateNone ||
++      mState == GeckoVideoFullscreenStatePrepared) {
++    return;
++  }
++  dispatch_async(dispatch_get_main_queue(), ^{
++    [self installVideoGestures];
++  });
 +}
 +
 +- (void)installVideoGestures {
-+  if (mDoubleTapRecognizer) {
-+    return;
-+  }
-+  UIView* host = [self gestureHostView];
++  UIView* host = [self activeGestureHostView];
 +  if (!host) {
 +    return;
 +  }
++  if (mGestureHostView == host && mDoubleTapRecognizer) {
++    return;
++  }
++  [self detachVideoGestures];
 +
++  mGestureHostView = [host retain];
 +  mDoubleTapRecognizer = [[UITapGestureRecognizer alloc]
 +      initWithTarget:self
 +              action:@selector(handleDoubleTap:)];
@@ -1335,38 +1464,27 @@ index 000000000000..222222222222
 +
 +  // An off-screen MPVolumeView exposes a UISlider that adjusts the system
 +  // volume without using private frameworks.
-+  mVolumeView = [[MPVolumeView alloc]
-+      initWithFrame:CGRectMake(-1200, -1200, 120, 40)];
-+  mVolumeView.userInteractionEnabled = NO;
-+  mVolumeView.alpha = 0.02;
-+  UIView* rootView = mWindow.rootViewController.view;
-+  if (rootView) {
-+    [rootView addSubview:mVolumeView];
++  if (!mVolumeView) {
++    mVolumeView = [[MPVolumeView alloc]
++        initWithFrame:CGRectMake(-1200, -1200, 120, 40)];
++    mVolumeView.userInteractionEnabled = NO;
++    mVolumeView.alpha = 0.02;
++    UIView* rootView = mWindow.rootViewController.view;
++    if (rootView) {
++      [rootView addSubview:mVolumeView];
++    }
 +  }
-+  mVolumeSlider = [self findVolumeSliderInView:mVolumeView];
++  if (!mVolumeSlider) {
++    mVolumeSlider = [self findVolumeSliderInView:mVolumeView];
++  }
 +}
 +
 +- (void)cleanupVideoGestures {
 +  [NSObject cancelPreviousPerformRequestsWithTarget:self];
++  [[NSNotificationCenter defaultCenter] removeObserver:self];
 +  mLongPressActive = NO;
 +  mPanMode = GeckoVideoGesturePanModeNone;
-+
-+  UIView* host = [self gestureHostView];
-+  if (mDoubleTapRecognizer) {
-+    [host removeGestureRecognizer:mDoubleTapRecognizer];
-+    [mDoubleTapRecognizer release];
-+    mDoubleTapRecognizer = nil;
-+  }
-+  if (mPanRecognizer) {
-+    [host removeGestureRecognizer:mPanRecognizer];
-+    [mPanRecognizer release];
-+    mPanRecognizer = nil;
-+  }
-+  if (mLongPressRecognizer) {
-+    [host removeGestureRecognizer:mLongPressRecognizer];
-+    [mLongPressRecognizer release];
-+    mLongPressRecognizer = nil;
-+  }
++  [self detachVideoGestures];
 +  if (mVolumeView) {
 +    [mVolumeView removeFromSuperview];
 +    [mVolumeView release];
@@ -1414,6 +1532,11 @@ index 000000000000..222222222222
 +}
 +
 +- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer*)gestureRecognizer {
++  if (mState != GeckoVideoFullscreenStateEntered &&
++      mState != GeckoVideoFullscreenStateEntering &&
++      mState != GeckoVideoFullscreenStatePictureInPicture) {
++    return NO;
++  }
 +  return GeckoVideoGesturePrefBool(@"fullScreenGesturesEnabled", YES);
 +}
 +
@@ -1423,18 +1546,31 @@ index 000000000000..222222222222
 +  return YES;
 +}
 +
++- (BOOL)touchBelongsToPlayerControl:(UIView*)view host:(UIView*)host {
++  UIView* current = view;
++  while (current && current != host) {
++    if ([current isKindOfClass:[UIControl class]]) {
++      return YES;
++    }
++    NSString* className = NSStringFromClass([current class]);
++    NSString* lower = className.lowercaseString;
++    if ([lower containsString:@"slider"] ||
++        [lower containsString:@"scrubber"] ||
++        [lower containsString:@"button"] ||
++        [lower containsString:@"playbackcontrol"] ||
++        [lower containsString:@"transport"]) {
++      return YES;
++    }
++    current = current.superview;
++  }
++  return NO;
++}
++
 +- (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer
 +    shouldReceiveTouch:(UITouch*)touch {
 +  // Keep the player's own control buttons and scrubber interactive.
-+  UIView* view = touch.view;
 +  UIView* host = [self gestureHostView];
-+  while (view && view != host) {
-+    if ([view isKindOfClass:[UIControl class]]) {
-+      return NO;
-+    }
-+    view = view.superview;
-+  }
-+  return YES;
++  return ![self touchBelongsToPlayerControl:touch.view host:host];
 +}
 +
 +- (void)endLongPressIfNeeded {
@@ -1739,6 +1875,97 @@ index 000000000000..222222222222
 +        hud.hidden = YES;
 +        [hud release];
 +      }];
++}
++
++#pragma mark - Full-Screen Orientation
++
++- (void)applyFullscreenOrientation {
++  if (!mHasVideoDimensions) {
++    CGSize dimensions = mPlayerController ? mPlayerController.contentDimensions : CGSizeZero;
++    if (dimensions.width > 0.0 && dimensions.height > 0.0) {
++      mVideoLandscape = dimensions.width > dimensions.height;
++      mHasVideoDimensions = YES;
++    }
++  }
++  if (!mHasSavedOrientation) {
++    UIInterfaceOrientation current =
++        mWindow.windowScene ? mWindow.windowScene.interfaceOrientation : UIInterfaceOrientationPortrait;
++    switch (current) {
++      case UIInterfaceOrientationLandscapeLeft:
++        mSavedOrientationMask = UIInterfaceOrientationMaskLandscapeLeft;
++        break;
++      case UIInterfaceOrientationLandscapeRight:
++        mSavedOrientationMask = UIInterfaceOrientationMaskLandscapeRight;
++        break;
++      case UIInterfaceOrientationPortraitUpsideDown:
++        mSavedOrientationMask = UIInterfaceOrientationMaskPortraitUpsideDown;
++        break;
++      default:
++        mSavedOrientationMask = UIInterfaceOrientationMaskPortrait;
++        break;
++    }
++    mHasSavedOrientation = YES;
++  }
++  UIInterfaceOrientationMask mask =
++      mHasVideoDimensions && mVideoLandscape
++          ? UIInterfaceOrientationMaskLandscape
++          : UIInterfaceOrientationMaskPortrait;
++  if (mWindow.rootViewController &&
++      [mWindow.rootViewController isKindOfClass:[GeckoVideoFullscreenRootViewController class]]) {
++    ((GeckoVideoFullscreenRootViewController*)mWindow.rootViewController).supportedMask = mask;
++  }
++  if (@available(iOS 16.0, *)) {
++    if (mPlayerViewController) {
++      [mPlayerViewController setNeedsUpdateOfSupportedInterfaceOrientations];
++    }
++  }
++  if (mask == mAppliedOrientationMask) {
++    return;
++  }
++  mAppliedOrientationMask = mask;
++  [self requestOrientationMask:mask];
++}
++
++- (void)restoreFullscreenOrientation {
++  if (!mHasSavedOrientation) {
++    return;
++  }
++  UIInterfaceOrientationMask mask = mSavedOrientationMask;
++  mHasSavedOrientation = NO;
++  mAppliedOrientationMask = 0;
++  if (mWindow && mWindow.rootViewController &&
++      [mWindow.rootViewController isKindOfClass:[GeckoVideoFullscreenRootViewController class]]) {
++    ((GeckoVideoFullscreenRootViewController*)mWindow.rootViewController).supportedMask =
++        UIInterfaceOrientationMaskAllButUpsideDown;
++  }
++  [self requestOrientationMask:mask];
++}
++
++- (void)requestOrientationMask:(UIInterfaceOrientationMask)mask {
++  UIWindowScene* scene = mWindow.windowScene;
++  if (!scene) {
++    return;
++  }
++  if (@available(iOS 16.0, *)) {
++    UIWindowSceneGeometryPreferencesIOS* preferences =
++        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
++    [scene requestGeometryUpdateWithPreferences:preferences
++                                   errorHandler:^(NSError* error){
++                                   }];
++    [preferences release];
++  } else {
++    UIInterfaceOrientation orientation = UIInterfaceOrientationPortrait;
++    if (mask & UIInterfaceOrientationMaskLandscape) {
++      UIInterfaceOrientation current = scene.interfaceOrientation;
++      orientation = current == UIInterfaceOrientationLandscapeRight
++                        ? UIInterfaceOrientationLandscapeLeft
++                        : UIInterfaceOrientationLandscapeRight;
++    } else if (mask & UIInterfaceOrientationMaskPortraitUpsideDown) {
++      orientation = UIInterfaceOrientationPortraitUpsideDown;
++    }
++    [[UIDevice currentDevice] setValue:@(orientation) forKey:@"orientation"];
++    [UIViewController attemptRotationToDeviceOrientation];
++  }
 +}
 +
 +@end
