@@ -481,11 +481,7 @@ final class BrowserViewController: UIViewController {
                 return
             }
             
-            if self.browserLayout.chromeMode == .phone {
-                self.createNewTabAnimated(mode: self.tabManager.selectedTabMode)
-            } else {
-                self.createNewTab()
-            }
+            self.goToHomepageInSelectedTab()
         }
         browserChrome.configureNavigationMenus(
             itemsProvider: { [weak self] direction in
@@ -1027,6 +1023,24 @@ final class BrowserViewController: UIViewController {
     }
     
     // MARK: - Keyboard
+    
+    func goToHomepageInSelectedTab() {
+        guard let tab = tabManager.selectedTab else {
+            return
+        }
+        
+        guard !tab.showsHomepage else {
+            homepageOverlayCoordinator.updatePresentation(animated: true)
+            return
+        }
+        
+        dismissAddressBarEditingAndOverlays()
+        tab.state.showsStartupHomepage = true
+        tabManager.browse(to: "about:blank", in: tab)
+        tab.state.showsStartupHomepage = true
+        tabManager.notifyUpdate(for: tab, reason: .location)
+        homepageOverlayCoordinator.updatePresentation(animated: true)
+    }
     
     func requestHomepageAddressBarFocus() {
         let expectedSession = tabManager.selectedTab?.session
