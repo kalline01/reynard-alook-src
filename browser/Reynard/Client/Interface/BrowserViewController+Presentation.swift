@@ -56,7 +56,8 @@ extension BrowserViewController {
     
     func presentLibrary(
         initialSection: LibrarySection = .bookmarks,
-        startsEditingBookmarks: Bool = false
+        startsEditingBookmarks: Bool = false,
+        presentsSingleSection: Bool = false
     ) {
         if browserLayout.interfaceIdiom == .pad,
            browserLayout.chromeMode == .pad {
@@ -71,6 +72,7 @@ extension BrowserViewController {
             initialSection: initialSection,
             isPrivateMode: tabManager.selectedTab?.isPrivate == true,
             startsEditingBookmarks: startsEditingBookmarks,
+            presentsSingleSection: presentsSingleSection,
             onClose: { [weak self] in
                 self?.dismiss(animated: true)
             }

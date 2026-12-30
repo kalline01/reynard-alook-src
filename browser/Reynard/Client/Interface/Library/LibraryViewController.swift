@@ -12,12 +12,16 @@ final class LibraryViewController: UITabBarController, UITabBarControllerDelegat
     private let isPrivateMode: Bool
     private let startsEditingBookmarks: Bool
     private let onClose: (() -> Void)?
+    private let presentsSingleSection: Bool
     
     private var visibleSections: [LibrarySection] {
         return isPrivateMode ? LibrarySection.allCases.filter { $0 != .history } : LibrarySection.allCases
     }
     
     func toggleSection(_ section: LibrarySection) {
+        guard !presentsSingleSection else {
+            return
+        }
         guard let index = visibleSections.firstIndex(of: section) else {
             return
         }
@@ -36,11 +40,13 @@ final class LibraryViewController: UITabBarController, UITabBarControllerDelegat
         initialSection: LibrarySection = .bookmarks,
         isPrivateMode: Bool = false,
         startsEditingBookmarks: Bool = false,
+        presentsSingleSection: Bool = false,
         onClose: (() -> Void)? = nil
     ) {
         self.initialSection = initialSection
         self.isPrivateMode = isPrivateMode
         self.startsEditingBookmarks = startsEditingBookmarks
+        self.presentsSingleSection = presentsSingleSection
         self.onClose = onClose
         super.init(nibName: nil, bundle: nil)
     }
@@ -54,7 +60,11 @@ final class LibraryViewController: UITabBarController, UITabBarControllerDelegat
         configureAppearance()
         installSections()
         installCloseButtonIfNeeded()
-        observeAppUpdateBadge()
+        if presentsSingleSection {
+            tabBar.isHidden = true
+        } else {
+            observeAppUpdateBadge()
+        }
         updateNavigationTitle()
     }
     
@@ -88,6 +98,13 @@ final class LibraryViewController: UITabBarController, UITabBarControllerDelegat
     }
     
     private func installSections() {
+        if presentsSingleSection {
+            let selectedSection = visibleSections.contains(initialSection) ? initialSection : .bookmarks
+            setViewControllers([makeSectionController(selectedSection)], animated: false)
+            selectedIndex = 0
+            return
+        }
+        
         setViewControllers(makeViewControllers(), animated: false)
         let selectedSection = visibleSections.contains(initialSection) ? initialSection : .bookmarks
         selectedIndex = visibleSections.firstIndex(of: selectedSection) ?? 0
@@ -114,21 +131,23 @@ final class LibraryViewController: UITabBarController, UITabBarControllerDelegat
     }
     
     private func makeViewControllers() -> [UIViewController] {
-        visibleSections.map { section in
-            let sectionController: UIViewController
-            switch section {
-            case .bookmarks:
-                sectionController = BookmarksViewController(startsEditing: startsEditingBookmarks)
-            case .history:
-                sectionController = HistoryViewController()
-            case .downloads:
-                sectionController = DownloadsViewController()
-            case .settings:
-                sectionController = SettingsViewController()
-            }
-            sectionController.tabBarItem = section.tabBarItem
-            return sectionController
+        visibleSections.map { makeSectionController($0) }
+    }
+    
+    private func makeSectionController(_ section: LibrarySection) -> UIViewController {
+        let sectionController: UIViewController
+        switch section {
+        case .bookmarks:
+            sectionController = BookmarksViewController(startsEditing: startsEditingBookmarks)
+        case .history:
+            sectionController = HistoryViewController()
+        case .downloads:
+            sectionController = DownloadsViewController()
+        case .settings:
+            sectionController = SettingsViewController()
         }
+        sectionController.tabBarItem = section.tabBarItem
+        return sectionController
     }
     
     // MARK: - Navigation

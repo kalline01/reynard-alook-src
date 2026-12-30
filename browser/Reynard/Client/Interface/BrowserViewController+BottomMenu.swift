@@ -24,11 +24,8 @@ extension BrowserViewController {
         let isPrivate = tab?.isPrivate == true
         let title = tab.map { URLUtils.titleDisplayString(for: $0.title, url: $0.url) }
             ?? NSLocalizedString("Homepage", comment: "")
-        let bookmarkState = url.flatMap { bookmarkStateController.state(for: $0) }
-        let isBookmarked = bookmarkState?.isBookmarked
-            ?? url.flatMap { BookmarkStore.shared.bookmark(savedFor: $0) } != nil
-        let isInFavorites = bookmarkState?.isInFavorites
-            ?? url.map { BookmarkStore.shared.isSavedInFavorites($0) } ?? false
+        let isBookmarked = url.map { BookmarkStore.shared.bookmark(savedFor: $0) != nil } ?? false
+        let isInFavorites = url.map { BookmarkStore.shared.isSavedInFavorites($0) } ?? false
         let isDesktop = tab.flatMap { currentTab -> Bool? in
             guard let urlString = currentTab.url else { return nil }
             return sessionManager.isDesktopMode(for: urlString, tabID: currentTab.id)
@@ -44,7 +41,7 @@ extension BrowserViewController {
                 symbolName: "book",
                 isEnabled: true,
                 handler: { [weak self] in
-                    self?.presentLibrary(initialSection: .bookmarks)
+                    self?.presentLibrary(initialSection: .bookmarks, presentsSingleSection: true)
                 }
             )
         )
@@ -57,7 +54,7 @@ extension BrowserViewController {
                     symbolName: "clock.arrow.circlepath",
                     isEnabled: true,
                     handler: { [weak self] in
-                        self?.presentLibrary(initialSection: .history)
+                        self?.presentLibrary(initialSection: .history, presentsSingleSection: true)
                     }
                 )
             )
@@ -84,7 +81,7 @@ extension BrowserViewController {
                 symbolName: "arrow.down.circle",
                 isEnabled: true,
                 handler: { [weak self] in
-                    self?.presentLibrary(initialSection: .downloads)
+                    self?.presentLibrary(initialSection: .downloads, presentsSingleSection: true)
                 }
             )
         )
