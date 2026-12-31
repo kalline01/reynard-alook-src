@@ -70,7 +70,7 @@ index 3f86e230427a..27110cc8acfc 100644
  ]
  
  include("/ipc/chromium/chromium-config.mozbuild")
-@@ -55,6 +86,11 @@ XPCOM_MANIFESTS += [
+@@ -55,6 +86,10 @@ XPCOM_MANIFESTS += [
  ]
  
  OS_LIBS += [
