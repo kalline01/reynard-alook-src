@@ -585,7 +585,13 @@ final class DownloadManager {
         let fileURL = download.destinationURL
         let fileSize = DownloadStore.shared.resolvedFileSize(at: fileURL) ?? download.downloadedBytes
         PHPhotoLibrary.requestAuthorization { [weak self] status in
-            guard status == .authorized || status == .limited else {
+            let isAuthorized: Bool
+            if #available(iOS 14.0, *) {
+                isAuthorized = status == .authorized || status == .limited
+            } else {
+                isAuthorized = status == .authorized
+            }
+            guard isAuthorized else {
                 return
             }
             PHPhotoLibrary.shared().performChanges {
