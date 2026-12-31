@@ -12,7 +12,7 @@ index 000000000000..f4b4587804ec
 +    }
 +  },
 +  "name": "Mozilla Android Components - ReaderView",
-+  "version": "1.0",
++  "version": "1.1",
 +  "content_scripts": [
 +    {
 +      "matches": ["<all_urls>"],
