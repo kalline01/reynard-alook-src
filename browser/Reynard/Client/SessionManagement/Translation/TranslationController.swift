@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import GeckoView
 import UIKit
 
 protocol TranslationControllerDelegate: AnyObject {

@@ -29,66 +29,18 @@ final class TranslationEngine {
             return []
         }
         guard #available(iOS 18.0, *) else {
-            throw TranslationEngineError(message: "内置翻译需要 iOS 18 或更高版本")
+            throw TranslationEngineError(message: "内置翻译需要 iOS 18 或更高版本，请使用百度翻译网页方式")
         }
-        return try await translateModern(texts: texts, source: source, target: target)
-    }
-
-    @available(iOS 18.0, *)
-    private func translateModern(
-        texts: [String],
-        source: String,
-        target: String
-    ) async throws -> [String] {
         let sourceLanguage = Self.appleLanguage(for: source)
         let targetLanguage = Self.appleLanguage(for: target)
         if sourceLanguage.minimalIdentifier == targetLanguage.minimalIdentifier {
             return texts
         }
-
-        let availability = LanguageAvailability()
-        let status = await availability.status(from: sourceLanguage, to: targetLanguage)
-        switch status {
-        case .installed:
-            break
-        case .supported:
-            try await TranslationLanguageInstaller.shared.prepare(
-                source: sourceLanguage,
-                target: targetLanguage
-            )
-        default:
-            throw TranslationEngineError(
-                message: "系统翻译暂不支持 \(Self.displayName(for: source)) → \(Self.displayName(for: target))"
-            )
-        }
-
-        let session: TranslationSession
-        do {
-            session = try TranslationSession(
-                installedSource: sourceLanguage,
-                target: targetLanguage
-            )
-        } catch {
-            throw TranslationEngineError(message: "翻译语言包尚未就绪，请重试")
-        }
-
-        let requests = texts.enumerated().map { index, text in
-            TranslationSession.Request(
-                sourceText: text,
-                clientIdentifier: String(index)
-            )
-        }
-        let responses = try await session.translations(from: requests)
-        var results = texts
-        for response in responses {
-            guard let identifier = response.clientIdentifier,
-                  let index = Int(identifier),
-                  index < results.count else {
-                continue
-            }
-            results[index] = response.targetText
-        }
-        return results
+        return try await AppleTranslationService.shared.translate(
+            texts: texts,
+            source: sourceLanguage,
+            target: targetLanguage
+        )
     }
 
     @available(iOS 18.0, *)
@@ -117,44 +69,117 @@ final class TranslationEngine {
 
 @available(iOS 18.0, *)
 @MainActor
-final class TranslationLanguageInstaller {
-    static let shared = TranslationLanguageInstaller()
+final class AppleTranslationService: ObservableObject {
+    static let shared = AppleTranslationService()
 
-    private var pendingContinuation: CheckedContinuation<Void, Error>?
+    private struct PendingBatch {
+        let key: String
+        let source: Locale.Language
+        let target: Locale.Language
+        let texts: [String]
+        let requests: [TranslationSession.Request]
+        let continuation: CheckedContinuation<[String], Error>
+    }
+
+    @Published var configuration: TranslationSession.Configuration?
+
+    private var queues: [String: [PendingBatch]] = [:]
+    private var order: [String] = []
+    private var activeKey: String?
+    private var isSessionActive = false
     private var hostingController: UIViewController?
 
     private init() {}
 
-    func prepare(source: Locale.Language, target: Locale.Language) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            if let pending = pendingContinuation {
-                pending.resume(throwing: TranslationEngineError(message: "翻译语言包准备被中断"))
+    func translate(
+        texts: [String],
+        source: Locale.Language,
+        target: Locale.Language
+    ) async throws -> [String] {
+        ensureHost()
+        let key = "\(source.minimalIdentifier)->\(target.minimalIdentifier)"
+        let requests = texts.enumerated().map { index, text in
+            TranslationSession.Request(
+                sourceText: text,
+                clientIdentifier: String(index)
+            )
+        }
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[String], Error>) in
+            let batch = PendingBatch(
+                key: key,
+                source: source,
+                target: target,
+                texts: texts,
+                requests: requests,
+                continuation: continuation
+            )
+            queues[key, default: []].append(batch)
+            if !order.contains(key) {
+                order.append(key)
             }
-            pendingContinuation = continuation
-            attachPrepareView(source: source, target: target)
+            advanceIfNeeded()
         }
     }
 
-    private func attachPrepareView(source: Locale.Language, target: Locale.Language) {
-        removePrepareView()
-        guard let parent = Self.topViewController() else {
-            finish(.failure(TranslationEngineError(message: "当前页面无法显示语言包下载提示")))
+    private func advanceIfNeeded() {
+        guard !isSessionActive,
+              let key = order.first,
+              let batches = queues[key],
+              let first = batches.first else {
             return
         }
+        activeKey = key
+        isSessionActive = true
+        var configuration = TranslationSession.Configuration(
+            source: first.source,
+            target: first.target
+        )
+        configuration.invalidate()
+        self.configuration = configuration
+    }
 
-        let configuration = TranslationSession.Configuration(source: source, target: target)
-        let view = TranslationPrepareView(configuration: configuration) { [weak self] session in
+    func handle(_ session: TranslationSession) async {
+        guard let key = activeKey, let batches = queues[key], !batches.isEmpty else {
+            isSessionActive = false
+            advanceIfNeeded()
+            return
+        }
+        queues.removeValue(forKey: key)
+        order.removeAll { $0 == key }
+
+        for batch in batches {
             do {
-                try await session.prepareTranslation()
-                await MainActor.run {
-                    self?.finish(.success(()))
+                let responses = try await session.translations(from: batch.requests)
+                var results = batch.texts
+                for response in responses {
+                    guard let identifier = response.clientIdentifier,
+                          let index = Int(identifier),
+                          index < results.count else {
+                        continue
+                    }
+                    results[index] = response.targetText
                 }
+                batch.continuation.resume(returning: results)
             } catch {
-                await MainActor.run {
-                    self?.finish(.failure(error))
-                }
+                let message = (error as? LocalizedError)?.errorDescription
+                    ?? error.localizedDescription
+                batch.continuation.resume(
+                    throwing: TranslationEngineError(message: message)
+                )
             }
         }
+
+        isSessionActive = false
+        activeKey = nil
+        advanceIfNeeded()
+    }
+
+    private func ensureHost() {
+        guard hostingController == nil,
+              let parent = Self.topViewController() else {
+            return
+        }
+        let view = TranslationTaskView(service: self)
         let controller = UIHostingController(rootView: view)
         controller.view.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
         controller.view.alpha = 0.02
@@ -164,20 +189,6 @@ final class TranslationLanguageInstaller {
         parent.view.addSubview(controller.view)
         controller.didMove(toParent: parent)
         hostingController = controller
-    }
-
-    private func removePrepareView() {
-        hostingController?.willMove(toParent: nil)
-        hostingController?.view.removeFromSuperview()
-        hostingController?.removeFromParent()
-        hostingController = nil
-    }
-
-    private func finish(_ result: Result<Void, Error>) {
-        removePrepareView()
-        let continuation = pendingContinuation
-        pendingContinuation = nil
-        continuation?.resume(with: result)
     }
 
     private static func topViewController() -> UIViewController? {
@@ -203,15 +214,14 @@ final class TranslationLanguageInstaller {
 }
 
 @available(iOS 18.0, *)
-private struct TranslationPrepareView: View {
-    let configuration: TranslationSession.Configuration
-    let onSession: (TranslationSession) async -> Void
+private struct TranslationTaskView: View {
+    @ObservedObject var service: AppleTranslationService
 
     var body: some View {
         Color.clear
             .frame(width: 1, height: 1)
-            .translationTask(configuration) { session in
-                await onSession(session)
+            .translationTask(service.configuration) { session in
+                await service.handle(session)
             }
     }
 }
