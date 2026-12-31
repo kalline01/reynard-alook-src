@@ -290,6 +290,7 @@ final class BrowserViewController: UIViewController {
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        LaunchMetrics.markBrowserFirstFrame()
         LaunchState.applicationUIDidBecomeActive()
         performContentLifecycle {
             syncBrowserNavigationChrome(animated: false)

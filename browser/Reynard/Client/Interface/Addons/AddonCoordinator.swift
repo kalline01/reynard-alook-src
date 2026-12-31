@@ -47,6 +47,7 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
         self.tabManager = tabManager
         super.init()
         iconCache.countLimit = 64
+        iconCache.totalCostLimit = 8 * 1024 * 1024
     }
     
     // MARK: - Runtime Lifecycle
@@ -54,8 +55,13 @@ final class AddonCoordinator: NSObject, AddonEmbedderDelegate {
     func start() async {
         AddonEventRouter.shared.start()
         _ = try? await AddonRuntime.shared.list()
-        updateCoordinator.start()
         delegate?.refreshAddonChrome(self)
+        let updateCoordinator = self.updateCoordinator
+        LaunchState.doAfterUIBecomesActive {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                updateCoordinator.start()
+            }
+        }
     }
     
     func handleExternalResponse(_ response: WebResponse) -> Bool {

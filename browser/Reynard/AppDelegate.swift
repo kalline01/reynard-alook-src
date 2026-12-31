@@ -17,5 +17,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
     }
     
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        BrowserWindowManager.shared.handleMemoryPressure()
+    }
+    
     func application(_ application: UIApplication, didDiscardSceneSessions sceneSessions: Set<UISceneSession>) {}
 }

@@ -39,7 +39,12 @@ final class AddonsPreferencesViewController: SettingsTableViewController {
         case updateAll
     }
     
-    private static let sharedIconCache = NSCache<NSString, UIImage>()
+    private static let sharedIconCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 64
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
     private static var hasLoadedInstalledAddons = false
     
     private let iconLoadingQueue = DispatchQueue(label: "com.minh-ton.Reynard.AddonsPreferencesViewController.IconLoadingQueue", qos: .utility)

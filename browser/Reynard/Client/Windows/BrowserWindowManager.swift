@@ -36,8 +36,14 @@ final class BrowserWindowManager {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.browsers.forEach { $0.tabManager.suspendInactiveTabs() }
+            self?.handleMemoryPressure()
         }
+    }
+    
+    func handleMemoryPressure() {
+        browsers.forEach { $0.tabManager.handleMemoryWarning() }
+        FaviconStore.shared.handleMemoryWarning()
+        URLCache.shared.removeAllCachedResponses()
     }
     
     // MARK: - Window Lifecycle

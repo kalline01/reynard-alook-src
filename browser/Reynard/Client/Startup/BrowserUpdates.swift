@@ -40,13 +40,22 @@ final class BrowserUpdates: NSObject {
     private static let sourceURL = "https://github.com/minh-ton/reynard-browser/releases/latest/download/source.json"
     private static let versionListKeys = ["versions", "trollstore", "jailbroken"]
     
+    private var hasStartedUpdateCheck = false
+    
     private override init() {
         super.init()
         
         guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
         let sideloadIPA = docs.appendingPathComponent("Reynard.ipa")
         try? FileManager.default.removeItem(at: sideloadIPA)
-        
+    }
+    
+    /// Deferred until the first browser/homepage frame is on screen.
+    func startIfNeeded() {
+        guard !hasStartedUpdateCheck else {
+            return
+        }
+        hasStartedUpdateCheck = true
         fetchUpdates()
     }
     

@@ -159,6 +159,7 @@ final class HomepageRootViewController: UIViewController {
         
         didAppearAtLeastOnce = true
         updatePolicyDidChange()
+        LaunchMetrics.markHomepageFirstFrame()
     }
     
     override func viewWillDisappear(_ animated: Bool) {

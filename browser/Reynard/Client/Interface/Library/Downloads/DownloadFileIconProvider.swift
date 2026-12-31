@@ -18,6 +18,13 @@ final class DownloadFileIconProvider {
     private let placeholderCache = NSCache<NSString, UIImage>()
     private let fileManager = FileManager.default
     
+    private init() {
+        thumbnailCache.countLimit = 100
+        thumbnailCache.totalCostLimit = 20 * 1024 * 1024
+        placeholderCache.countLimit = 32
+        placeholderCache.totalCostLimit = 4 * 1024 * 1024
+    }
+    
     func placeholderIcon(for fileURL: URL) -> UIImage? {
         let fileName = fileURL.lastPathComponent
         let cacheKey = placeholderCacheKey(fileName: fileName, mimeType: nil)

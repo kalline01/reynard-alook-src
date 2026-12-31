@@ -30,6 +30,7 @@ final class FaviconStore {
     private static let maxRedirectDepth = 3
     private static let minimumTouchIconSideLength = 57
     private static let defaultMaximumIconSize: CGFloat = 72
+    private static let maximumCachedIconCount = 300
     private static let successfulRequestInterval: TimeInterval = 4 * 24 * 60 * 60
     private static let failedResponseRequestInterval: TimeInterval = 7 * 24 * 60 * 60
     private static let interruptedRequestInterval: TimeInterval = 60 * 60
@@ -140,6 +141,7 @@ final class FaviconStore {
     private var associations: [String: String] = [:]
     private var storedTransparencyAnalysisResults: [String: Int] = [:]
     private var icons: [String: CachedIcon] = [:]
+    private var iconAccessOrder: [String] = []
     private var missingImageKeys: Set<String> = []
     private var fetchRecords: [String: FetchRecord] = [:]
     private var pendingIconLoads: [String: [(CachedIcon?) -> Void]] = [:]
@@ -288,6 +290,7 @@ final class FaviconStore {
         associations.removeAll()
         storedTransparencyAnalysisResults.removeAll()
         icons.removeAll()
+        iconAccessOrder.removeAll()
         missingImageKeys.removeAll()
         fetchRecords.removeAll()
         memoryLock.unlock()
@@ -493,8 +496,7 @@ final class FaviconStore {
     private func finishIconLoad(_ icon: CachedIcon?, forImageKey imageKey: String) {
         memoryLock.lock()
         if let icon {
-            icons[imageKey] = icon
-            storedTransparencyAnalysisResults[imageKey] = icon.transparencyAnalysisResult
+            storeIconLocked(icon, imageKey: imageKey)
         }
         let completions = pendingIconLoads.removeValue(forKey: imageKey) ?? []
         memoryLock.unlock()
@@ -505,9 +507,32 @@ final class FaviconStore {
     private func cacheIconInMemory(_ icon: CachedIcon, imageKey: String, scopeKey: String) {
         memoryLock.lock()
         associations[scopeKey] = imageKey
+        storeIconLocked(icon, imageKey: imageKey)
+        missingImageKeys.remove(imageKey)
+        memoryLock.unlock()
+    }
+    
+    private func storeIconLocked(_ icon: CachedIcon, imageKey: String) {
+        if icons[imageKey] == nil {
+            iconAccessOrder.append(imageKey)
+        }
         icons[imageKey] = icon
         storedTransparencyAnalysisResults[imageKey] = icon.transparencyAnalysisResult
-        missingImageKeys.remove(imageKey)
+        
+        while iconAccessOrder.count > Self.maximumCachedIconCount {
+            let evictedKey = iconAccessOrder.removeFirst()
+            guard evictedKey != imageKey else {
+                continue
+            }
+            icons.removeValue(forKey: evictedKey)
+            storedTransparencyAnalysisResults.removeValue(forKey: evictedKey)
+        }
+    }
+    
+    func handleMemoryWarning() {
+        memoryLock.lock()
+        icons.removeAll()
+        iconAccessOrder.removeAll()
         memoryLock.unlock()
     }
     

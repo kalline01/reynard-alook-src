@@ -1133,11 +1133,15 @@ final class TabManager: NSObject {
     
     // MARK: - Session Suspension
     
-    func suspendInactiveTabs() {
+    func suspendInactiveTabs(keepingInactive maximumInactiveTabCount: Int = 3) {
         let suspendedTabs = (regularTabs + privateTabs)
-            .filter { $0 !== selectedTab && $0.session.isOpen() }
+            .filter {
+                $0 !== selectedTab &&
+                $0.session.isOpen() &&
+                !$0.state.isPlayingAudio
+            }
             .sorted { $0.state.selectionOrder > $1.state.selectionOrder }
-            .dropFirst(minimumActiveTabCount)
+            .dropFirst(max(0, maximumInactiveTabCount))
         
         guard !suspendedTabs.isEmpty else {
             return
@@ -1148,6 +1152,34 @@ final class TabManager: NSObject {
             notifyUpdate(for: tab, reason: .loading)
         }
         persistState()
+    }
+    
+    /// Called when the app goes to the background. Keep the selected tab plus
+    /// four most recently used tabs (and anything playing audio) alive; older
+    /// Gecko sessions are suspended and restored from session state on demand.
+    func handleBackgroundTransition() {
+        guard regularTabs.count + privateTabs.count > 5 else {
+            return
+        }
+        suspendInactiveTabs(keepingInactive: 4)
+    }
+    
+    /// Memory pressure: drop every inactive Gecko session and release older
+    /// tab thumbnails, preserving URL/title/session state so tabs restore.
+    func handleMemoryWarning() {
+        suspendInactiveTabs(keepingInactive: 0)
+        
+        let oldTabs = (regularTabs + privateTabs)
+            .filter { $0 !== selectedTab && $0.thumbnail != nil }
+            .sorted { $0.state.selectionOrder > $1.state.selectionOrder }
+            .dropFirst(12)
+        guard !oldTabs.isEmpty else {
+            return
+        }
+        for tab in oldTabs {
+            tab.thumbnail = nil
+        }
+        delegate?.tabManagerDidChangeTabs(self)
     }
     
     private func suspend(_ tab: Tab) {

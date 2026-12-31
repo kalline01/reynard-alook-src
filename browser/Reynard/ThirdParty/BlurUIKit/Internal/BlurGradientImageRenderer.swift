@@ -28,7 +28,12 @@ import UIKit
 @MainActor internal enum BlurGradientImageRenderer {
 
     /// A shared cache that allows multiple blur views to re-use the same gradient image
-    private static let cache = NSCache<CacheKey, CGImage>()
+    private static let cache: NSCache<CacheKey, CGImage> = {
+        let cache = NSCache<CacheKey, CGImage>()
+        cache.countLimit = 64
+        cache.totalCostLimit = 4 * 1024 * 1024
+        return cache
+    }()
 
     // MARK: - Image Generation
 

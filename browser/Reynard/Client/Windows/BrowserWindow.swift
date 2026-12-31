@@ -49,6 +49,9 @@ final class BrowserWindow {
     
     func setForeground(_ isForeground: Bool) {
         browser.sessionManager.setApplicationForeground(isForeground)
+        if !isForeground {
+            browser.tabManager.handleBackgroundTransition()
+        }
     }
     
     func interfaceOrientationDidChange(to interfaceOrientation: UIInterfaceOrientation) {

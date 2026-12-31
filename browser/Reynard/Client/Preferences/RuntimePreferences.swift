@@ -75,7 +75,9 @@ enum RuntimePreferences {
             "browser.ping-centre.telemetry": false,
             "network.predictor.enabled": false,
             "network.dns.disablePrefetch": true,
-            "toolkit.cosmeticAnimations.enabled": false
+            "toolkit.cosmeticAnimations.enabled": false,
+            // Keep decoded image memory bounded on iOS.
+            "image.cache.size": 33554432
         ])
         
         // Website appearance settings
