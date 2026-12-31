@@ -321,6 +321,22 @@ final class DownloadManager {
             mirroredDownloads[mirrored.id] = mirrored
 
             let task = URLSession.shared.downloadTask(with: sourceURL) { [weak self] location, response, error in
+                // Move the URLSession temporary file before returning from this
+                // completion handler: the system deletes `location` right after.
+                var movedFileURL: URL?
+                if error == nil, let location {
+                    let ext = mirrored.destinationURL.pathExtension.isEmpty
+                        ? "mp4"
+                        : mirrored.destinationURL.pathExtension
+                    let tempURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("reynard-video-\(UUID().uuidString).\(ext)")
+                    do {
+                        try FileManager.default.moveItem(at: location, to: tempURL)
+                        movedFileURL = tempURL
+                    } catch {
+                        movedFileURL = nil
+                    }
+                }
                 DispatchQueue.main.async { [weak self] in
                     self?.stateQueue.async {
                         self?.mirroredDownloads[mirrored.id]?.timer?.invalidate()
@@ -329,7 +345,7 @@ final class DownloadManager {
                 }
                 self?.finishMirroredVideoDownload(
                     id: mirrored.id,
-                    location: location,
+                    tempURL: movedFileURL,
                     response: response,
                     error: error
                 )
@@ -371,34 +387,22 @@ final class DownloadManager {
 
     private func finishMirroredVideoDownload(
         id: UUID,
-        location: URL?,
+        tempURL: URL?,
         response: URLResponse?,
         error: Error?
     ) {
         stateQueue.async {
             guard let mirrored = self.mirroredDownloads.removeValue(forKey: id) else {
+                if let tempURL {
+                    try? FileManager.default.removeItem(at: tempURL)
+                }
                 return
             }
             mirrored.timer?.invalidate()
             mirrored.timer = nil
             mirrored.task = nil
 
-            guard error == nil, let location else {
-                DownloadStore.shared.save(
-                    self.makePersistedEntry(for: mirrored, state: .failed, fileSize: 0, savedToPhotos: false)
-                )
-                self.postDidChange()
-                return
-            }
-
-            let ext = mirrored.destinationURL.pathExtension.isEmpty
-                ? "mp4"
-                : mirrored.destinationURL.pathExtension
-            let tempURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("reynard-video-\(UUID().uuidString).\(ext)")
-            do {
-                try FileManager.default.moveItem(at: location, to: tempURL)
-            } catch {
+            guard error == nil, let tempURL else {
                 DownloadStore.shared.save(
                     self.makePersistedEntry(for: mirrored, state: .failed, fileSize: 0, savedToPhotos: false)
                 )
