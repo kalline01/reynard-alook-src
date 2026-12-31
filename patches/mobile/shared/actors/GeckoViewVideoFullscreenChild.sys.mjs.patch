@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000000..4c3e0219214b
 --- /dev/null
 +++ b/mobile/shared/actors/GeckoViewVideoFullscreenChild.sys.mjs
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,213 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -197,7 +197,13 @@ index 000000000000..4c3e0219214b
 +      seekableRanges.push([seekable.start(i), seekable.end(i)]);
 +    }
 +
++    const source = video.querySelector("source");
++    const videoSrc =
++      video.currentSrc || video.getAttribute("src") || source?.src || "";
++
 +    return {
++      videoSrc,
++      videoTitle: this.document.title || "",
 +      currentTime: video.currentTime,
 +      duration: video.duration,
 +      paused: video.paused,

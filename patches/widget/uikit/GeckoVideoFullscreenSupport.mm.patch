@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000000..222222222222
 --- /dev/null
 +++ b/widget/uikit/GeckoVideoFullscreenSupport.mm
-@@ -0,0 +1,2525 @@
+@@ -0,0 +1,2819 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -15,6 +15,7 @@ index 000000000000..222222222222
 +
 +#import <AVKit/AVKit.h>
 +#import <MediaPlayer/MediaPlayer.h>
++#import <Photos/Photos.h>
 +#include <objc/message.h>
 +#include <objc/runtime.h>
 +
@@ -205,6 +206,13 @@ index 000000000000..222222222222
 +- (void)windowDidChangeKey:(NSNotification*)notification;
 +- (void)appDidBecomeActive:(NSNotification*)notification;
 +- (void)restoreFullscreenLayout;
++- (void)noteUserInteraction;
++- (void)seekBySeconds:(double)seconds;
++- (void)handleRewindButton;
++- (void)handleForwardButton;
++- (void)handleShareButton;
++- (void)handleDownloadButton;
++- (void)downloadURL:(NSURL*)url;
 +- (UIImage*)overlaySliderThumbImage;
 +- (void)applyFullscreenOrientation;
 +- (void)restoreFullscreenOrientation;
@@ -922,8 +930,14 @@ index 000000000000..222222222222
 +  UITapGestureRecognizer* mSingleTapRecognizer;
 +  UIView* mOverlayTopBar;
 +  UIButton* mOverlayCloseButton;
++  UIButton* mOverlayShareButton;
++  UIButton* mOverlayDownloadButton;
 +  UIView* mOverlayCenterContainer;
++  UIButton* mOverlayRewindButton;
 +  UIButton* mOverlayPlayPauseButton;
++  UIButton* mOverlayForwardButton;
++  NSString* mVideoSrc;
++  NSString* mVideoTitle;
 +  UIView* mOverlayBottomBar;
 +  UIView* mOverlayBottomScrim;
 +  UISlider* mOverlayProgressSlider;
@@ -1141,6 +1155,20 @@ index 000000000000..222222222222
 +}
 +
 +- (void)updateWithState:(NSDictionary*)state {
++  id srcValue = state[@"videoSrc"];
++  if ([srcValue isKindOfClass:[NSString class]] && [srcValue length] > 0) {
++    if (mVideoSrc != srcValue) {
++      [mVideoSrc release];
++      mVideoSrc = [srcValue copy];
++    }
++  }
++  id titleValue = state[@"videoTitle"];
++  if ([titleValue isKindOfClass:[NSString class]] && [titleValue length] > 0) {
++    if (mVideoTitle != titleValue) {
++      [mVideoTitle release];
++      mVideoTitle = [titleValue copy];
++    }
++  }
 +  id currentValue = state[@"currentTime"];
 +  if ([currentValue isKindOfClass:[NSNumber class]]) {
 +    mGestureCurrentTime = [currentValue doubleValue];
@@ -1286,6 +1314,10 @@ index 000000000000..222222222222
 +  mPlayerController.support = nil;
 +  mPlayerLayerView.support = nil;
 +  mVideoLayer = nil;
++  [mVideoSrc release];
++  mVideoSrc = nil;
++  [mVideoTitle release];
++  mVideoTitle = nil;
 +  mWindow.hidden = YES;
 +  mSnapshotView = nil;
 +
@@ -1501,6 +1533,10 @@ index 000000000000..222222222222
 +    return;
 +  }
 +  dispatch_async(dispatch_get_main_queue(), ^{
++    if (mState == GeckoVideoFullscreenStateEntered && mOverlayWindow &&
++        notification.object != mOverlayWindow && mOverlayWindow.isHidden == NO) {
++      [mOverlayWindow makeKeyAndVisible];
++    }
 +    [self installVideoGestures];
 +  });
 +}
@@ -1510,6 +1546,12 @@ index 000000000000..222222222222
 +    return;
 +  }
 +  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
++                 dispatch_get_main_queue(), ^{
++                   if (mState == GeckoVideoFullscreenStateEntered) {
++                     [self restoreFullscreenLayout];
++                   }
++                 });
++  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.65 * NSEC_PER_SEC)),
 +                 dispatch_get_main_queue(), ^{
 +                   if (mState == GeckoVideoFullscreenStateEntered) {
 +                     [self restoreFullscreenLayout];
@@ -1543,38 +1585,22 @@ index 000000000000..222222222222
 +  }
 +
 +  if (mOverlayWindow) {
++    mOverlayWindow.hidden = NO;
++    mOverlayWindow.windowLevel = UIWindowLevelAlert + 5;
 +    mOverlayWindow.frame = screenBounds;
 +    UIView* overlayRoot = mOverlayViewController.view;
 +    overlayRoot.frame = screenBounds;
 +    [overlayRoot setNeedsLayout];
 +    [overlayRoot layoutIfNeeded];
-+    mOverlayWindow.hidden = NO;
 +    [mOverlayWindow makeKeyAndVisible];
++    [self detachVideoGestures];
++    [self installVideoGestures];
++    [self setControlsVisible:YES animated:NO];
++    [self updateOverlayControls];
++    [self scheduleAutoHideControls];
 +  }
 +
-+  if (mPlayerViewController) {
-+    [mPlayerViewController enterFullScreenAnimated:NO
-+                                 completionHandler:^(BOOL success, NSError* error) {
-+                                   if (mState != GeckoVideoFullscreenStateEntered) {
-+                                     return;
-+                                   }
-+                                   if (mWindow && mWindow.rootViewController) {
-+                                     UIView* root = mWindow.rootViewController.view;
-+                                     mPlayerViewController.view.frame = root.bounds;
-+                                     [root setNeedsLayout];
-+                                     [root layoutIfNeeded];
-+                                   }
-+                                   if (mOverlayWindow) {
-+                                     mOverlayWindow.hidden = NO;
-+                                     [mOverlayWindow makeKeyAndVisible];
-+                                     [mOverlayViewController.view setNeedsLayout];
-+                                     [mOverlayViewController.view layoutIfNeeded];
-+                                   }
-+                                   [self applyFullscreenOrientation];
-+                                   [self installVideoGestures];
-+                                   [self updateOverlayControls];
-+                                 }];
-+  }
++  mAppliedOrientationMask = 0;
 +  [self applyFullscreenOrientation];
 +}
 +
@@ -1746,37 +1772,181 @@ index 000000000000..222222222222
 +  if (recognizer.state != UIGestureRecognizerStateEnded) {
 +    return;
 +  }
-+  UIView* host = recognizer.view;
-+  CGSize size = host.bounds.size;
-+  if (size.width <= 0 || !mGestureHasState || mGestureDuration <= 0.0) {
++  [self noteUserInteraction];
++  [self togglePlayPause];
++}
++
++- (void)seekBySeconds:(double)seconds {
++  if (!mGestureHasState || mGestureDuration <= 0.0) {
 +    return;
 +  }
-+  NSInteger step = GeckoVideoGesturePrefInteger(@"doubleTapSeekSeconds", 10);
-+  if (step != 5 && step != 10 && step != 15) {
-+    step = 10;
-+  }
-+  CGPoint location = [recognizer locationInView:host];
-+  BOOL forward = location.x >= size.width * 0.5;
-+  double target = mGestureCurrentTime + (forward ? (double)step : -(double)step);
++  double target = mGestureCurrentTime + seconds;
 +  target = fmin(mGestureDuration, fmax(0.0, target));
 +  [self seekToTime:target];
 +  mGestureCurrentTime = target;
++  [self updateOverlayControls];
++  [self noteUserInteraction];
++}
 +
-+  NSString* text;
-+  if (forward) {
-+    text = [NSString
-+        stringWithFormat:
-+            GeckoVideoLocalizedText(@"快进 %ld 秒", @"Forward %lds"),
-+            (long)step];
-+  } else {
-+    text = [NSString
-+        stringWithFormat:
-+            GeckoVideoLocalizedText(@"快退 %ld 秒", @"Back %lds"),
-+            (long)step];
-+  }
-+  [self showHUDWithSymbol:forward ? @"goforward" : @"gobackward"
-+                     text:text
++- (void)handleRewindButton {
++  [self seekBySeconds:-10.0];
++  [self showHUDWithSymbol:@"gobackward.10"
++                     text:GeckoVideoLocalizedText(@"快退 10 秒", @"Back 10s")
 +               hideAfter:0.75];
++  [self noteUserInteraction];
++}
++
++- (void)handleForwardButton {
++  [self seekBySeconds:10.0];
++  [self showHUDWithSymbol:@"goforward.10"
++                     text:GeckoVideoLocalizedText(@"快进 10 秒", @"Forward 10s")
++               hideAfter:0.75];
++  [self noteUserInteraction];
++}
++
++- (void)handleShareButton {
++  [self noteUserInteraction];
++  NSString* src = [mVideoSrc copy];
++  if (src.length == 0) {
++    [self showHUDWithSymbol:@"exclamationmark.circle"
++                       text:GeckoVideoLocalizedText(@"未找到视频直链",
++                                                   @"No video link found")
++                 hideAfter:1.5];
++    [src release];
++    return;
++  }
++  NSURL* url = [NSURL URLWithString:src];
++  if (!url || url.scheme.length == 0) {
++    [self showHUDWithSymbol:@"exclamationmark.circle"
++                       text:GeckoVideoLocalizedText(@"视频直链无效",
++                                                   @"Invalid video link")
++                 hideAfter:1.5];
++    [src release];
++    return;
++  }
++  NSString* title = mVideoTitle.length > 0 ? [mVideoTitle copy] : nil;
++  NSMutableArray* items = [NSMutableArray arrayWithObject:url];
++  if (title.length > 0) {
++    [items addObject:title];
++  }
++  UIActivityViewController* controller =
++      [[[UIActivityViewController alloc] initWithActivityItems:items
++                                        applicationActivities:nil] autorelease];
++  if (controller.popoverPresentationController && mOverlayShareButton) {
++    controller.popoverPresentationController.sourceView = mOverlayShareButton;
++    controller.popoverPresentationController.sourceRect = mOverlayShareButton.bounds;
++  }
++  UIViewController* presenter = mOverlayViewController;
++  if (!presenter) {
++    presenter = mWindow.rootViewController;
++  }
++  if (presenter) {
++    [presenter presentViewController:controller animated:YES completion:nil];
++  }
++  [title release];
++  [src release];
++}
++
++- (void)handleDownloadButton {
++  [self noteUserInteraction];
++  NSString* src = [mVideoSrc copy];
++  if (src.length == 0) {
++    [self showHUDWithSymbol:@"exclamationmark.circle"
++                       text:GeckoVideoLocalizedText(@"未找到视频直链",
++                                                   @"No video link found")
++                 hideAfter:1.5];
++    [src release];
++    return;
++  }
++  NSURL* url = [NSURL URLWithString:src];
++  if (!url || url.scheme.length == 0 ||
++      !([url.scheme.lowercaseString isEqualToString:@"http"] ||
++        [url.scheme.lowercaseString isEqualToString:@"https"])) {
++    [self showHUDWithSymbol:@"exclamationmark.circle"
++                       text:GeckoVideoLocalizedText(@"该视频地址不支持下载",
++                                                   @"This video link cannot be downloaded")
++                 hideAfter:1.8];
++    [src release];
++    return;
++  }
++  [src release];
++  [self showHUDWithSymbol:@"arrow.down.circle"
++                     text:GeckoVideoLocalizedText(@"正在下载视频…", @"Downloading…")
++               hideAfter:30.0];
++  [self downloadURL:url];
++}
++
++- (void)downloadURL:(NSURL*)url {
++  NSURLSessionDownloadTask* task =
++      [[NSURLSession sharedSession]
++          downloadTaskWithURL:url
++            completionHandler:^(NSURL* location, NSURLResponse* response,
++                                NSError* error) {
++              if (error || !location) {
++                dispatch_async(dispatch_get_main_queue(), ^{
++                  [self showHUDWithSymbol:@"xmark.circle"
++                                     text:GeckoVideoLocalizedText(@"下载失败",
++                                                                 @"Download failed")
++                               hideAfter:1.8];
++                });
++                return;
++              }
++              NSString* ext = url.pathExtension.length > 0 ? url.pathExtension : @"mp4";
++              NSString* dest =
++                  [NSTemporaryDirectory()
++                      stringByAppendingPathComponent:
++                          [NSString stringWithFormat:@"reynard-video-%@.%@",
++                                                     [[NSUUID UUID] UUIDString], ext]];
++              NSError* moveError = nil;
++              [[NSFileManager defaultManager] moveItemAtURL:location
++                                                       toURL:[NSURL fileURLWithPath:dest]
++                                                       error:&moveError];
++              if (moveError) {
++                dispatch_async(dispatch_get_main_queue(), ^{
++                  [self showHUDWithSymbol:@"xmark.circle"
++                                     text:GeckoVideoLocalizedText(@"下载失败",
++                                                                 @"Download failed")
++                               hideAfter:1.8];
++                });
++                return;
++              }
++              [PHPhotoLibrary
++                  requestAuthorization:^(PHAuthorizationStatus status) {
++                    if (status != PHAuthorizationStatusAuthorized &&
++                        status != PHAuthorizationStatusLimited) {
++                      [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
++                      dispatch_async(dispatch_get_main_queue(), ^{
++                        [self showHUDWithSymbol:@"lock.circle"
++                                           text:GeckoVideoLocalizedText(@"需要相册权限",
++                                                                       @"Photo access needed")
++                                     hideAfter:1.8];
++                      });
++                      return;
++                    }
++                    [[PHPhotoLibrary sharedPhotoLibrary]
++                        performChanges:^{
++                          [PHAssetChangeRequest
++                              creationRequestForAssetFromVideoAtFileURL:
++                                  [NSURL fileURLWithPath:dest]];
++                        }
++                        completionHandler:^(BOOL success, NSError* saveError) {
++                          [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
++                          dispatch_async(dispatch_get_main_queue(), ^{
++                            [self showHUDWithSymbol:success ? @"checkmark.circle"
++                                                             : @"xmark.circle"
++                                               text:success
++                                                        ? GeckoVideoLocalizedText(
++                                                              @"已保存到相册",
++                                                              @"Saved to Photos")
++                                                        : GeckoVideoLocalizedText(
++                                                              @"保存失败",
++                                                              @"Save failed")
++                                         hideAfter:1.8];
++                          });
++                        }];
++                  }];
++            }];
++  [task resume];
 +}
 +
 +- (void)handlePan:(UIPanGestureRecognizer*)recognizer {
@@ -1789,6 +1959,7 @@ index 000000000000..222222222222
 +  UIGestureRecognizerState state = recognizer.state;
 +
 +  if (state == UIGestureRecognizerStateBegan) {
++    [self noteUserInteraction];
 +    [self endLongPressIfNeeded];
 +    mPanMode = GeckoVideoGesturePanModeNone;
 +    mPanStartPoint = [recognizer locationInView:host];
@@ -1821,6 +1992,11 @@ index 000000000000..222222222222
 +    } else {
 +      mPanMode = GeckoVideoGesturePanModeVolume;
 +    }
++  }
++
++  if (state == UIGestureRecognizerStateChanged ||
++      state == UIGestureRecognizerStateEnded) {
++    [self noteUserInteraction];
 +  }
 +
 +  if (state == UIGestureRecognizerStateChanged) {
@@ -2219,27 +2395,97 @@ index 000000000000..222222222222
 +                forControlEvents:UIControlEventTouchUpInside];
 +  [mOverlayTopBar addSubview:mOverlayCloseButton];
 +
-+  // Center play/pause button.
++  // Top-right share and download buttons.
++  mOverlayShareButton = [self overlayButtonWithSymbol:@"square.and.arrow.up"];
++  mOverlayShareButton.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayShareButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.28];
++  mOverlayShareButton.layer.cornerRadius = 22.0;
++  [mOverlayShareButton
++      setImage:[UIImage
++                    systemImageNamed:@"square.and.arrow.up"
++                  withConfiguration:
++                      [UIImageSymbolConfiguration
++                          configurationWithPointSize:17.0
++                                              weight:UIImageSymbolWeightSemibold]]
++      forState:UIControlStateNormal];
++  [mOverlayShareButton addTarget:self
++                          action:@selector(handleShareButton)
++                forControlEvents:UIControlEventTouchUpInside];
++  [root addSubview:mOverlayShareButton];
++
++  mOverlayDownloadButton = [self overlayButtonWithSymbol:@"arrow.down.circle"];
++  mOverlayDownloadButton.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayDownloadButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.28];
++  mOverlayDownloadButton.layer.cornerRadius = 22.0;
++  [mOverlayDownloadButton
++      setImage:[UIImage
++                    systemImageNamed:@"arrow.down.circle"
++                  withConfiguration:
++                      [UIImageSymbolConfiguration
++                          configurationWithPointSize:18.0
++                                              weight:UIImageSymbolWeightSemibold]]
++      forState:UIControlStateNormal];
++  [mOverlayDownloadButton addTarget:self
++                             action:@selector(handleDownloadButton)
++                   forControlEvents:UIControlEventTouchUpInside];
++  [root addSubview:mOverlayDownloadButton];
++
++  // Center transport controls: rewind 10s / play-pause / forward 10s.
 +  mOverlayCenterContainer = [[UIView alloc] initWithFrame:CGRectZero];
 +  mOverlayCenterContainer.translatesAutoresizingMaskIntoConstraints = NO;
-+  mOverlayCenterContainer.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
-+  mOverlayCenterContainer.layer.cornerRadius = 32.0;
++  mOverlayCenterContainer.backgroundColor = [UIColor clearColor];
 +  [root addSubview:mOverlayCenterContainer];
++
++  mOverlayRewindButton = [self overlayButtonWithSymbol:@"gobackward.10"];
++  mOverlayRewindButton.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayRewindButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
++  mOverlayRewindButton.layer.cornerRadius = 28.0;
++  [mOverlayRewindButton
++      setImage:[UIImage
++                    systemImageNamed:@"gobackward.10"
++                  withConfiguration:
++                      [UIImageSymbolConfiguration
++                          configurationWithPointSize:22.0
++                                              weight:UIImageSymbolWeightMedium]]
++      forState:UIControlStateNormal];
++  [mOverlayRewindButton addTarget:self
++                           action:@selector(handleRewindButton)
++                 forControlEvents:UIControlEventTouchUpInside];
++  [mOverlayCenterContainer addSubview:mOverlayRewindButton];
 +
 +  mOverlayPlayPauseButton = [self overlayButtonWithSymbol:@"pause.fill"];
 +  mOverlayPlayPauseButton.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayPlayPauseButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
++  mOverlayPlayPauseButton.layer.cornerRadius = 32.0;
 +  [mOverlayPlayPauseButton
 +      setImage:[UIImage
 +                    systemImageNamed:@"pause.fill"
 +                  withConfiguration:
 +                      [UIImageSymbolConfiguration
-+                          configurationWithPointSize:22.0
++                          configurationWithPointSize:24.0
 +                                              weight:UIImageSymbolWeightSemibold]]
 +      forState:UIControlStateNormal];
 +  [mOverlayPlayPauseButton addTarget:self
 +                              action:@selector(togglePlayPause)
 +                    forControlEvents:UIControlEventTouchUpInside];
 +  [mOverlayCenterContainer addSubview:mOverlayPlayPauseButton];
++
++  mOverlayForwardButton = [self overlayButtonWithSymbol:@"goforward.10"];
++  mOverlayForwardButton.translatesAutoresizingMaskIntoConstraints = NO;
++  mOverlayForwardButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
++  mOverlayForwardButton.layer.cornerRadius = 28.0;
++  [mOverlayForwardButton
++      setImage:[UIImage
++                    systemImageNamed:@"goforward.10"
++                  withConfiguration:
++                      [UIImageSymbolConfiguration
++                          configurationWithPointSize:22.0
++                                              weight:UIImageSymbolWeightMedium]]
++      forState:UIControlStateNormal];
++  [mOverlayForwardButton addTarget:self
++                            action:@selector(handleForwardButton)
++                  forControlEvents:UIControlEventTouchUpInside];
++  [mOverlayCenterContainer addSubview:mOverlayForwardButton];
 +
 +  // Bottom gradient scrim and transport controls.
 +  GeckoVideoGradientView* scrim =
@@ -2311,15 +2557,41 @@ index 000000000000..222222222222
 +    [mOverlayCloseButton.widthAnchor constraintEqualToConstant:40.0],
 +    [mOverlayCloseButton.heightAnchor constraintEqualToConstant:40.0],
 +
++    [mOverlayDownloadButton.topAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.topAnchor
++                                                     constant:8.0],
++    [mOverlayDownloadButton.trailingAnchor constraintEqualToAnchor:root.trailingAnchor
++                                                          constant:-16.0],
++    [mOverlayDownloadButton.widthAnchor constraintEqualToConstant:44.0],
++    [mOverlayDownloadButton.heightAnchor constraintEqualToConstant:44.0],
++
++    [mOverlayShareButton.topAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.topAnchor
++                                                 constant:8.0],
++    [mOverlayShareButton.trailingAnchor constraintEqualToAnchor:mOverlayDownloadButton.leadingAnchor
++                                                        constant:-10.0],
++    [mOverlayShareButton.widthAnchor constraintEqualToConstant:44.0],
++    [mOverlayShareButton.heightAnchor constraintEqualToConstant:44.0],
++
 +    [mOverlayCenterContainer.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
 +    [mOverlayCenterContainer.centerYAnchor constraintEqualToAnchor:root.centerYAnchor],
-+    [mOverlayCenterContainer.widthAnchor constraintEqualToConstant:64.0],
++    [mOverlayCenterContainer.widthAnchor constraintEqualToConstant:208.0],
 +    [mOverlayCenterContainer.heightAnchor constraintEqualToConstant:64.0],
 +
 +    [mOverlayPlayPauseButton.centerXAnchor constraintEqualToAnchor:mOverlayCenterContainer.centerXAnchor],
 +    [mOverlayPlayPauseButton.centerYAnchor constraintEqualToAnchor:mOverlayCenterContainer.centerYAnchor],
-+    [mOverlayPlayPauseButton.widthAnchor constraintEqualToConstant:52.0],
-+    [mOverlayPlayPauseButton.heightAnchor constraintEqualToConstant:52.0],
++    [mOverlayPlayPauseButton.widthAnchor constraintEqualToConstant:64.0],
++    [mOverlayPlayPauseButton.heightAnchor constraintEqualToConstant:64.0],
++
++    [mOverlayRewindButton.centerYAnchor constraintEqualToAnchor:mOverlayCenterContainer.centerYAnchor],
++    [mOverlayRewindButton.trailingAnchor constraintEqualToAnchor:mOverlayPlayPauseButton.leadingAnchor
++                                                         constant:-20.0],
++    [mOverlayRewindButton.widthAnchor constraintEqualToConstant:56.0],
++    [mOverlayRewindButton.heightAnchor constraintEqualToConstant:56.0],
++
++    [mOverlayForwardButton.centerYAnchor constraintEqualToAnchor:mOverlayCenterContainer.centerYAnchor],
++    [mOverlayForwardButton.leadingAnchor constraintEqualToAnchor:mOverlayPlayPauseButton.trailingAnchor
++                                                         constant:20.0],
++    [mOverlayForwardButton.widthAnchor constraintEqualToConstant:56.0],
++    [mOverlayForwardButton.heightAnchor constraintEqualToConstant:56.0],
 +
 +    [mOverlayBottomScrim.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
 +    [mOverlayBottomScrim.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
@@ -2359,7 +2631,11 @@ index 000000000000..222222222222
 +    return;
 +  }
 +  [mOverlayCloseButton removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
++  [mOverlayShareButton removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
++  [mOverlayDownloadButton removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
++  [mOverlayRewindButton removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
 +  [mOverlayPlayPauseButton removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
++  [mOverlayForwardButton removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
 +  [mOverlayProgressSlider removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
 +  [mOverlayTopBar removeFromSuperview];
 +  [mOverlayTopBar release];
@@ -2375,8 +2651,18 @@ index 000000000000..222222222222
 +  mOverlayBottomScrim = nil;
 +  [mOverlayCloseButton release];
 +  mOverlayCloseButton = nil;
++  [mOverlayShareButton removeFromSuperview];
++  [mOverlayShareButton release];
++  mOverlayShareButton = nil;
++  [mOverlayDownloadButton removeFromSuperview];
++  [mOverlayDownloadButton release];
++  mOverlayDownloadButton = nil;
++  [mOverlayRewindButton release];
++  mOverlayRewindButton = nil;
 +  [mOverlayPlayPauseButton release];
 +  mOverlayPlayPauseButton = nil;
++  [mOverlayForwardButton release];
++  mOverlayForwardButton = nil;
 +  [mOverlayProgressSlider release];
 +  mOverlayProgressSlider = nil;
 +  [mOverlayCurrentTimeLabel release];
@@ -2404,7 +2690,7 @@ index 000000000000..222222222222
 +                      systemImageNamed:symbol
 +                    withConfiguration:
 +                        [UIImageSymbolConfiguration
-+                            configurationWithPointSize:22.0
++                            configurationWithPointSize:24.0
 +                                                weight:UIImageSymbolWeightSemibold]]
 +        forState:UIControlStateNormal];
 +  }
@@ -2440,6 +2726,8 @@ index 000000000000..222222222222
 +  void (^apply)(void) = ^{
 +    CGFloat alpha = visible ? 1.0 : 0.0;
 +    mOverlayTopBar.alpha = alpha;
++    mOverlayShareButton.alpha = alpha;
++    mOverlayDownloadButton.alpha = alpha;
 +    mOverlayCenterContainer.alpha = alpha;
 +    mOverlayBottomBar.alpha = alpha;
 +    mOverlayBottomScrim.alpha = alpha;
@@ -2457,7 +2745,13 @@ index 000000000000..222222222222
 +                                             object:nil];
 +  [self performSelector:@selector(autoHideControls)
 +             withObject:nil
-+             afterDelay:3.0];
++             afterDelay:5.0];
++}
++
++- (void)noteUserInteraction {
++  if (mOverlayControlsVisible) {
++    [self scheduleAutoHideControls];
++  }
 +}
 +
 +- (void)autoHideControls {
