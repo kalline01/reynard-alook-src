@@ -209,11 +209,37 @@ final class DownloadManager {
         }
     }
     
+    private final class MirroredVideoDownload {
+        let id: UUID
+        let initiatorID: UUID
+        let url: String
+        let destinationURL: URL
+        let addedAt: Date
+        var fileName: String
+        var task: URLSessionDownloadTask?
+        var timer: Timer?
+        var downloadedBytes: Int64 = 0
+        var totalBytes: Int64?
+        var bytesPerSecond: Int64 = 0
+        var lastSampleBytes: Int64 = 0
+        var lastSampleTime: TimeInterval = 0
+
+        init(id: UUID = UUID(), initiatorID: UUID, url: String, fileName: String) {
+            self.id = id
+            self.initiatorID = initiatorID
+            self.url = url
+            self.fileName = fileName
+            self.destinationURL = DownloadStore.shared.makeUniqueDestinationURL(for: fileName)
+            self.addedAt = Date()
+        }
+    }
+
     private let stateQueue = DispatchQueue(label: "com.minh-ton.Reynard.DownloadManager.Queue", qos: .userInitiated)
     private let transferQueue = DispatchQueue(label: "com.minh-ton.Reynard.DownloadManager.TransferQueue", qos: .userInitiated, attributes: .concurrent)
     
     private var fetchDownloads: [UUID: FetchDownload] = [:]
     private var capturedDownloads: [String: CapturedDownload] = [:]
+    private var mirroredDownloads: [UUID: MirroredVideoDownload] = [:]
     private var nextWebExtensionDownloadID = 1
     
     // MARK: - Lifecycle
@@ -272,9 +298,9 @@ final class DownloadManager {
         }
     }
     
-    /// Queue a direct video/media download from the fullscreen player. The
-    /// task appears in Downloads, and on completion the file is imported into
-    /// Photos and the duplicate local file is removed.
+    /// Mirror a fullscreen video download in Downloads. The transfer itself
+    /// uses the same shared-session downloadTask + Photos import that worked
+    /// in the player; this only exposes its state in the download list.
     func startDownload(
         url: String,
         fileName: String,
@@ -283,31 +309,147 @@ final class DownloadManager {
         initiatorID: UUID,
         autoSaveToPhotos: Bool
     ) {
+        guard let sourceURL = URL(string: url) else {
+            return
+        }
         stateQueue.sync {
-            let download = FetchDownload(
-                id: UUID(),
+            let mirrored = MirroredVideoDownload(
                 initiatorID: initiatorID,
                 url: url,
-                isPrivate: isPrivate,
-                destinationURL: DownloadStore.shared.makeUniqueDestinationURL(for: fileName),
-                addedAt: Date(),
-                mimeType: mimeType,
-                contentLength: nil,
-                etag: nil,
-                response: nil,
-                autoSaveToPhotos: autoSaveToPhotos,
-                usesURLSession: true
+                fileName: fileName
             )
-            self.fetchDownloads[download.id] = download
-            DownloadStore.shared.save(
-                self.makePersistedEntry(for: download, state: .inProgress)
-            )
-            self.startLocked(download)
+            mirroredDownloads[mirrored.id] = mirrored
+
+            let task = URLSession.shared.downloadTask(with: sourceURL) { [weak self] location, response, error in
+                DispatchQueue.main.async { [weak self] in
+                    self?.stateQueue.async {
+                        self?.mirroredDownloads[mirrored.id]?.timer?.invalidate()
+                        self?.mirroredDownloads[mirrored.id]?.timer = nil
+                    }
+                }
+                self?.finishMirroredVideoDownload(
+                    id: mirrored.id,
+                    location: location,
+                    response: response,
+                    error: error
+                )
+            }
+            mirrored.task = task
+            let progressTimer = Timer(timeInterval: 0.5, repeats: true) { [weak self, weak mirrored] _ in
+                guard let self, let mirrored else { return }
+                self.stateQueue.async {
+                    guard let task = mirrored.task else { return }
+                    let received = task.countOfBytesReceived
+                    let expected = task.countOfBytesExpectedToReceive
+                    if received > 0 {
+                        mirrored.downloadedBytes = received
+                    }
+                    if expected > 0 {
+                        mirrored.totalBytes = expected
+                    }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if mirrored.lastSampleTime > 0 {
+                        let deltaTime = max(now - mirrored.lastSampleTime, 0.001)
+                        let deltaBytes = max(mirrored.downloadedBytes - mirrored.lastSampleBytes, 0)
+                        let instant = Int64(Double(deltaBytes) / deltaTime)
+                        mirrored.bytesPerSecond = mirrored.bytesPerSecond == 0
+                            ? instant
+                            : Int64(Double(mirrored.bytesPerSecond) * 0.65 + Double(instant) * 0.35)
+                    }
+                    mirrored.lastSampleBytes = mirrored.downloadedBytes
+                    mirrored.lastSampleTime = now
+                    self.postDidChange()
+                }
+            }
+            mirrored.timer = progressTimer
+            RunLoop.main.add(progressTimer, forMode: .common)
+            task.resume()
             self.postDidStartDownload()
             self.postDidChange()
         }
     }
-    
+
+    private func finishMirroredVideoDownload(
+        id: UUID,
+        location: URL?,
+        response: URLResponse?,
+        error: Error?
+    ) {
+        stateQueue.async {
+            guard let mirrored = self.mirroredDownloads.removeValue(forKey: id) else {
+                return
+            }
+            mirrored.timer?.invalidate()
+            mirrored.timer = nil
+            mirrored.task = nil
+
+            guard error == nil, let location else {
+                DownloadStore.shared.save(
+                    self.makePersistedEntry(for: mirrored, state: .failed, fileSize: 0, savedToPhotos: false)
+                )
+                self.postDidChange()
+                return
+            }
+
+            let ext = mirrored.destinationURL.pathExtension.isEmpty
+                ? "mp4"
+                : mirrored.destinationURL.pathExtension
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("reynard-video-\(UUID().uuidString).\(ext)")
+            do {
+                try FileManager.default.moveItem(at: location, to: tempURL)
+            } catch {
+                DownloadStore.shared.save(
+                    self.makePersistedEntry(for: mirrored, state: .failed, fileSize: 0, savedToPhotos: false)
+                )
+                self.postDidChange()
+                return
+            }
+
+            let fileSize = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int64) ?? 0
+            let saveEntry: (Bool) -> Void = { [weak self] saved in
+                guard let self else { return }
+                try? FileManager.default.removeItem(at: tempURL)
+                self.stateQueue.async {
+                    DownloadStore.shared.save(
+                        self.makePersistedEntry(
+                            for: mirrored,
+                            state: saved ? .completed : .failed,
+                            fileSize: fileSize,
+                            savedToPhotos: saved
+                        )
+                    )
+                    self.postDidChange()
+                    if saved {
+                        self.postDidFinishDownloadLocked()
+                    }
+                }
+            }
+
+            let performImport = {
+                PHPhotoLibrary.shared().performChanges {
+                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: tempURL)
+                } completionHandler: { success, _ in
+                    saveEntry(success)
+                }
+            }
+
+            PHPhotoLibrary.requestAuthorization { status in
+                let isAuthorized: Bool
+                if #available(iOS 14.0, *) {
+                    isAuthorized = status == .authorized || status == .limited
+                } else {
+                    isAuthorized = status == .authorized
+                }
+                if isAuthorized {
+                    performImport()
+                } else {
+                    saveEntry(false)
+                }
+            }
+        }
+    }
+
     func beginWebExtensionDownload(
         initiatorID: UUID,
         sourceURL: URL,
@@ -385,6 +527,16 @@ final class DownloadManager {
     
     func cancel(id: UUID) {
         stateQueue.async {
+            if let mirrored = self.mirroredDownloads.removeValue(forKey: id) {
+                mirrored.task?.cancel()
+                mirrored.timer?.invalidate()
+                mirrored.timer = nil
+                DownloadStore.shared.save(
+                    self.makePersistedEntry(for: mirrored, state: .cancelled, fileSize: 0, savedToPhotos: false)
+                )
+                self.postDidChange()
+                return
+            }
             if let download = self.fetchDownloads.removeValue(forKey: id) {
                 download.state = .cancelled
                 download.response?.body?.close()
@@ -913,6 +1065,28 @@ final class DownloadManager {
         )
     }
     
+    private func makePersistedEntry(
+        for download: MirroredVideoDownload,
+        state: DownloadStore.PersistedDownloadState,
+        fileSize: Int64,
+        savedToPhotos: Bool
+    ) -> DownloadStore.PersistedDownloadEntry {
+        return DownloadStore.PersistedDownloadEntry(
+            id: download.id,
+            fileName: download.destinationURL.lastPathComponent,
+            relativePath: download.destinationURL.lastPathComponent,
+            sourceURLString: download.url,
+            mimeType: "video/mp4",
+            fileSize: fileSize,
+            addedAt: download.addedAt,
+            isPrivate: nil,
+            etag: nil,
+            state: state,
+            savedToPhotos: savedToPhotos,
+            autoSaveToPhotos: nil
+        )
+    }
+
     // MARK: - Snapshots
     
     private func makeSnapshotLocked() -> DownloadStoreSnapshot {
@@ -954,7 +1128,26 @@ final class DownloadManager {
                 )
             }
         
-        let activeItems = (fetchItems + capturedItems)
+        let mirroredItems = mirroredDownloads.values
+            .map { download in
+                DownloadItemSnapshot(
+                    id: download.id,
+                    fileName: download.destinationURL.lastPathComponent,
+                    fileURL: nil,
+                    sourceURL: URL(string: download.url) ?? download.destinationURL,
+                    mimeType: "video/mp4",
+                    state: .downloading,
+                    canPause: false,
+                    fileExists: true,
+                    totalBytes: download.totalBytes,
+                    downloadedBytes: download.downloadedBytes,
+                    bytesPerSecond: download.bytesPerSecond,
+                    addedAt: download.addedAt,
+                    savedToPhotos: false
+                )
+            }
+
+        let activeItems = (fetchItems + capturedItems + mirroredItems)
             .sorted { $0.addedAt > $1.addedAt }
         
         return DownloadStoreSnapshot(items: activeItems + DownloadStore.shared.finishedItems())
@@ -967,6 +1160,9 @@ final class DownloadManager {
         + capturedDownloads.values
             .filter { $0.initiatorID == initiatorID }
             .map { _ in (Int64?.none, Int64(0)) }
+        + mirroredDownloads.values
+            .filter { $0.initiatorID == initiatorID }
+            .map { ($0.totalBytes, $0.downloadedBytes) }
         let hasUnknownExpectedBytes = activeProgress.contains { $0.0 == nil }
         let totalExpectedBytes = activeProgress.reduce(Int64(0)) { partialResult, item in
             partialResult + max(item.0 ?? 0, 0)
