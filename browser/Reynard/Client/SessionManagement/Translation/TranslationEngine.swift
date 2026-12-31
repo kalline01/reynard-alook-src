@@ -177,7 +177,7 @@ final class AppleTranslationService: ObservableObject {
 
     private func ensureHost() {
         guard hostingController == nil,
-              let parent = Self.topViewController() else {
+              let parent = Self.hostViewController() else {
             return
         }
         let view = TranslationTaskView(service: self)
@@ -192,7 +192,7 @@ final class AppleTranslationService: ObservableObject {
         hostingController = controller
     }
 
-    private static func topViewController() -> UIViewController? {
+    private static func hostViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes
         let windowScene = scenes
             .compactMap { $0 as? UIWindowScene }
@@ -200,10 +200,7 @@ final class AppleTranslationService: ObservableObject {
             ?? scenes.compactMap { $0 as? UIWindowScene }.first
         let window = windowScene?.windows.first { $0.isKeyWindow }
             ?? windowScene?.windows.first
-        var controller = window?.rootViewController
-        while let presented = controller?.presentedViewController {
-            controller = presented
-        }
+        let controller = window?.rootViewController
         if let navigation = controller as? UINavigationController {
             return navigation.visibleViewController ?? navigation
         }
