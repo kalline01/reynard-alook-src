@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000000..f4b4587804ec
 --- /dev/null
 +++ b/mobile/ios/app/readerview/manifest.json
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,39 @@
 +{
 +  "manifest_version": 2,
 +  "browser_specific_settings": {
@@ -21,6 +21,12 @@ index 000000000000..f4b4587804ec
 +        "readerview-content.js"
 +      ],
 +      "run_at": "document_idle"
++    },
++    {
++      "matches": ["http://*/*", "https://*/*"],
++      "js": ["translation-content.js"],
++      "run_at": "document_idle",
++      "all_frames": true
 +    }
 +  ],
 +  "background": {

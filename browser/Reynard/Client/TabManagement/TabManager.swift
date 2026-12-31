@@ -57,6 +57,7 @@ struct TabTransfer {
     let tab: Tab
     let session: SessionManager.SessionHandoff
     let readerMode: ReaderModeController.PortHandoff
+    let translation: TranslationController.PortHandoff
 }
 
 enum TabManagerUpdateReason {
@@ -221,6 +222,7 @@ final class TabManager: NSObject {
     private let historyStore: HistoryStore
     
     private(set) lazy var readerMode = ReaderModeController(delegate: self)
+    private(set) lazy var translation = TranslationController(delegate: self)
     private(set) lazy var thumbnails = TabThumbnailController(delegate: thumbnailDelegate, tabManager: self)
     private let systemMediaSession = SystemMediaSession.shared
     private let networkMonitor = NWPathMonitor()
@@ -582,6 +584,7 @@ final class TabManager: NSObject {
         
         sessionManager.adopt(session, asTab: tab.id, url: url, delegates: sessionDelegates(for: sessionHandler))
         readerMode.registerMessageHandlers(for: session)
+        translation.registerMessageHandlers(for: session)
         
         let hasTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         let pageTitle = hasTitle ? title : nil
@@ -706,6 +709,7 @@ final class TabManager: NSObject {
             delegates: sessionDelegates(for: sessionHandler)
         )
         readerMode.attach(tab.session, ports: transfer.readerMode)
+        translation.attach(tab.session, ports: transfer.translation)
         
         insert(tab, at: insertionIndex)
         delegate?.tabManagerDidChangeTabs(self)
@@ -748,6 +752,7 @@ final class TabManager: NSObject {
             delegates: sessionDelegates(for: handler)
         )
         readerMode.registerMessageHandlers(for: session)
+        translation.registerMessageHandlers(for: session)
         
         return session
     }
@@ -851,7 +856,8 @@ final class TabManager: NSObject {
         let transfer = TabTransfer(
             tab: tab,
             session: sessionManager.detach(tab.session, forTab: tab.id),
-            readerMode: readerMode.detach(tab.session)
+            readerMode: readerMode.detach(tab.session),
+            translation: translation.detach(tab.session)
         )
         
         if selectedTab == nil {
@@ -1460,5 +1466,11 @@ extension TabManager: ReaderModeControllerDelegate {
     
     func readerModeController(_ controller: ReaderModeController, didChangeStateFor tab: Tab) {
         notifyUpdate(for: tab, reason: .readerMode)
+    }
+}
+
+extension TabManager: TranslationControllerDelegate {
+    func translationController(_ controller: TranslationController, tabFor session: GeckoSession) -> Tab? {
+        return tab(for: session)
     }
 }

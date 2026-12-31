@@ -52,7 +52,7 @@ final class TranslationPreferencesViewController: SettingsTableViewController {
     override func sectionText(for section: Int) -> SettingsSectionText {
         return SettingsSectionText(
             headerTitle: nil,
-            footerTitle: NSLocalizedString("Used when opening the translation webpage from the menu", comment: "")
+            footerTitle: NSLocalizedString("Used for in-place translation and Baidu Translate webpage translation", comment: "")
         )
     }
     

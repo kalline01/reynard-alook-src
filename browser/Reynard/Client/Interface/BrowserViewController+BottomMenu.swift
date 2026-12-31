@@ -330,26 +330,94 @@ extension BrowserViewController {
     private func presentTranslationLanguagePicker() {
         guard let tab = tabManager.selectedTab,
               let urlString = tab.url?.trimmingCharacters(in: .whitespacesAndNewlines),
-              let url = URL(string: urlString) else {
+              let url = URL(string: urlString),
+              url.host != nil else {
             return
         }
         
+        let targetCode = Prefs.TranslationSettings.targetLanguage
+        let targetName = TranslationLanguageCatalog.name(for: targetCode)
+        let isTranslating = tabManager.translation.isActive(for: tab)
+        
         let controller = UIAlertController(
             title: NSLocalizedString("Translate", comment: ""),
-            message: NSLocalizedString("Open the translation webpage for this page", comment: ""),
+            message: NSLocalizedString("Translate this page in place or open it in Baidu Translate", comment: ""),
             preferredStyle: .actionSheet
         )
+        
+        if isTranslating {
+            controller.addAction(
+                UIAlertAction(
+                    title: NSLocalizedString("Show Original", comment: ""),
+                    style: .default
+                ) { [weak self] _ in
+                    self?.tabManager.translation.restoreOriginal(for: tab)
+                }
+            )
+        } else {
+            controller.addAction(
+                UIAlertAction(
+                    title: String(format: NSLocalizedString("Translate with System (%@)", comment: ""), targetName),
+                    style: .default
+                ) { [weak self] _ in
+                    self?.tabManager.translation.startTranslation(for: tab, target: targetCode)
+                }
+            )
+        }
+        
+        controller.addAction(
+            UIAlertAction(
+                title: NSLocalizedString("Open in Baidu Translate", comment: ""),
+                style: .default
+            ) { [weak self] _ in
+                self?.openTranslationPage(for: url, languageCode: targetCode)
+            }
+        )
+        
+        controller.addAction(
+            UIAlertAction(
+                title: String(format: NSLocalizedString("Target Language: %@", comment: ""), targetName),
+                style: .default
+            ) { [weak self] _ in
+                self?.presentTranslationTargetLanguageChooser(for: tab)
+            }
+        )
+        
+        controller.addAction(
+            UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel)
+        )
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = view
+            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+            popover.permittedArrowDirections = []
+        }
+        present(controller, animated: true)
+    }
+    
+    private func presentTranslationTargetLanguageChooser(for tab: Tab) {
         let selectedCode = Prefs.TranslationSettings.targetLanguage
+        let controller = UIAlertController(
+            title: NSLocalizedString("Target Language", comment: ""),
+            message: nil,
+            preferredStyle: .actionSheet
+        )
         for language in TranslationLanguageCatalog.all {
-            let isSelected = language.code == selectedCode
-            let marker = isSelected ? " ✓" : ""
+            let marker = language.code == selectedCode ? " ✓" : ""
             controller.addAction(
                 UIAlertAction(
                     title: "\(language.name)\(marker)",
                     style: .default
                 ) { [weak self] _ in
+                    guard let self else {
+                        return
+                    }
                     Prefs.TranslationSettings.targetLanguage = language.code
-                    self?.openTranslationPage(for: url, languageCode: language.code)
+                    if self.tabManager.translation.isActive(for: tab) {
+                        self.tabManager.translation.startTranslation(
+                            for: tab,
+                            target: language.code
+                        )
+                    }
                 }
             )
         }
@@ -365,17 +433,37 @@ extension BrowserViewController {
     }
     
     private func openTranslationPage(for url: URL, languageCode: String) {
-        var components = URLComponents(string: "https://translate.google.com/translate")
+        var components = URLComponents(string: "https://fanyi.baidu.com/transpage")
         components?.queryItems = [
-            URLQueryItem(name: "sl", value: "auto"),
-            URLQueryItem(name: "tl", value: languageCode),
-            URLQueryItem(name: "u", value: url.absoluteString),
+            URLQueryItem(name: "query", value: url.absoluteString),
+            URLQueryItem(name: "source", value: "url"),
+            URLQueryItem(name: "ie", value: "utf8"),
+            URLQueryItem(name: "from", value: "auto"),
+            URLQueryItem(name: "to", value: Self.baiduLanguageCode(for: languageCode)),
+            URLQueryItem(name: "render", value: "1"),
         ]
         guard let translateURL = components?.url else {
             return
         }
         let tab = tabManager.createTab(selecting: true, target: .afterSelected)
         tabManager.browse(to: translateURL.absoluteString, in: tab)
+    }
+    
+    private static func baiduLanguageCode(for code: String) -> String {
+        switch code {
+        case "zh-CN":
+            return "zh"
+        case "zh-TW":
+            return "cht"
+        case "ja":
+            return "jp"
+        case "ko":
+            return "kor"
+        case "fr":
+            return "fra"
+        default:
+            return code
+        }
     }
     
     func presentWebImagesPanel() {

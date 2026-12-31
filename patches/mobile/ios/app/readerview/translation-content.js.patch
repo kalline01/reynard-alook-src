@@ -1,0 +1,741 @@
+diff --git a/mobile/ios/app/readerview/translation-content.js b/mobile/ios/app/readerview/translation-content.js
+new file mode 100644
+index 000000000000..e69de29bb2d1
+--- /dev/null
++++ b/mobile/ios/app/readerview/translation-content.js
+@@ -0,0 +1,735 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this file,
++ * You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++// Reynard in-place page translation content script.
++// It only rewrites text nodes and translatable attributes, keeping the page's
++// elements, links, buttons and event listeners untouched.
++
++(() => {
++  "use strict";
++
++  if (!["http:", "https:"].includes(location.protocol)) {
++    return;
++  }
++
++  const NATIVE_APP = "reynardTranslate";
++  const TARGET_LANGUAGES = {
++    "zh-cn": "zh-CN",
++    "zh-tw": "zh-TW",
++    "en": "en",
++    "ja": "ja",
++    "ko": "ko",
++    "fr": "fr",
++    "de": "de",
++    "ru": "ru",
++  };
++  const SKIP_TAGS = new Set([
++    "SCRIPT",
++    "STYLE",
++    "NOSCRIPT",
++    "TEXTAREA",
++    "CODE",
++    "PRE",
++    "KBD",
++    "SAMP",
++    "SVG",
++    "MATH",
++    "CANVAS",
++    "IFRAME",
++  ]);
++  const SKIP_SELECTOR = [
++    "script",
++    "style",
++    "noscript",
++    "textarea",
++    "code",
++    "pre",
++    "kbd",
++    "samp",
++    "svg",
++    "math",
++    "canvas",
++    "iframe",
++    "[translate='no']",
++    ".notranslate",
++    "[contenteditable='true']",
++    "[contenteditable='']",
++  ].join(",");
++  const TEXT_ATTRIBUTES = ["placeholder", "title", "aria-label", "alt"];
++  const BATCH_SIZE = 32;
++  const MAX_TEXT_LENGTH = 4000;
++
++  let port = null;
++  let active = false;
++  let generation = 0;
++  let targetLanguage = "zh-CN";
++  let observer = null;
++  let flushTimer = 0;
++  let requestCounter = 0;
++  let translatedCount = 0;
++  let lastError = "";
++
++  let textRecords = new Map();
++  let attrRecords = new Map();
++  let pendingItems = [];
++  let queuedTextNodes = new WeakSet();
++  let queuedAttrEntries = new WeakSet();
++  let pendingRequests = new Map();
++
++  function connectPort() {
++    if (port) {
++      return;
++    }
++    try {
++      port = browser.runtime.connectNative(NATIVE_APP);
++    } catch (error) {
++      port = null;
++      return;
++    }
++    port.onMessage.addListener(onNativeMessage);
++    port.onDisconnect.addListener(() => {
++      port = null;
++    });
++    port.postMessage({
++      type: "translateReady",
++      url: location.href,
++      lang: detectPageLanguage(),
++    });
++  }
++
++  function onNativeMessage(message) {
++    if (!message || typeof message !== "object") {
++      return;
++    }
++    switch (message.action) {
++      case "translatePage":
++        startTranslation(message.target || targetLanguage);
++        break;
++      case "restorePage":
++      case "reset":
++        stopTranslation(true);
++        break;
++      case "translatedTexts":
++        applyTranslations(message);
++        break;
++      case "translationError":
++        handleTranslationFailure(message.message || "");
++        break;
++      default:
++        break;
++    }
++  }
++
++  function normalizeTargetLanguage(value) {
++    const raw = String(value || "zh-CN").trim();
++    return TARGET_LANGUAGES[raw.toLowerCase()] || raw || "zh-CN";
++  }
++
++  function primaryLanguage(value) {
++    const raw = String(value || "").trim().toLowerCase();
++    if (!raw) {
++      return "";
++    }
++    if (raw === "zh" || raw.startsWith("zh-") || raw.startsWith("zh_")) {
++      return "zh";
++    }
++    return raw.split(/[-_]/)[0];
++  }
++
++  function detectPageLanguage() {
++    const declared = (document.documentElement.getAttribute("lang") || "").trim();
++    if (declared) {
++      return declared;
++    }
++    const body = document.body;
++    if (body) {
++      const sample = (body.innerText || "").slice(0, 1200);
++      if (sample) {
++        const cjk = (sample.match(/[\u4e00-\u9fff]/g) || []).length;
++        const kana = (sample.match(/[\u3040-\u30ff]/g) || []).length;
++        const hangul = (sample.match(/[\uac00-\ud7af]/g) || []).length;
++        const latin = (sample.match(/[A-Za-z]/g) || []).length;
++        const total = cjk + kana + hangul + latin;
++        if (total > 0) {
++          if (hangul > total * 0.3) {
++            return "ko";
++          }
++          if (kana > total * 0.1) {
++            return "ja";
++          }
++          if (cjk > total * 0.3) {
++            return "zh";
++          }
++          if (latin > total * 0.3) {
++            return "en";
++          }
++        }
++      }
++    }
++    return navigator.language || "en";
++  }
++
++  function shouldSkipElement(element) {
++    if (!element || !(element instanceof Element)) {
++      return false;
++    }
++    if (SKIP_TAGS.has(element.tagName)) {
++      return true;
++    }
++    if (element.isContentEditable) {
++      return true;
++    }
++    return element.closest(SKIP_SELECTOR) !== null;
++  }
++
++  function isTranslatableInputValue(element) {
++    if (!(element instanceof HTMLInputElement)) {
++      return false;
++    }
++    const type = (element.getAttribute("type") || "text").toLowerCase();
++    return type === "button" || type === "submit" || type === "reset";
++  }
++
++  function containsTranslatableText(value) {
++    return typeof value === "string" && /[\p{L}]/u.test(value);
++  }
++
++  function splitWhitespace(value) {
++    const match = value.match(/^(\s*)([\s\S]*?)(\s*)$/);
++    if (!match) {
++      return { prefix: "", core: value, suffix: "" };
++    }
++    return { prefix: match[1], core: match[2], suffix: match[3] };
++  }
++
++  function reportStatus(state, extra) {
++    if (!port) {
++      return;
++    }
++    const payload = Object.assign(
++      {
++        type: "translationStatus",
++        state,
++        translated: translatedCount,
++      },
++      extra || {}
++    );
++    try {
++      port.postMessage(payload);
++    } catch (error) {
++      // The port may be gone during navigation.
++    }
++  }
++
++  function startTranslation(target) {
++    const normalized = normalizeTargetLanguage(target);
++    const restarting = active && normalized !== targetLanguage;
++    const myGeneration = ++generation;
++    if (observer) {
++      observer.disconnect();
++      observer = null;
++    }
++    if (flushTimer) {
++      clearTimeout(flushTimer);
++      flushTimer = 0;
++    }
++    if (active) {
++      restoreRecords();
++    }
++    active = true;
++    targetLanguage = normalized;
++    lastError = "";
++    translatedCount = 0;
++    textRecords = new Map();
++    attrRecords = new Map();
++    pendingItems = [];
++    queuedTextNodes = new WeakSet();
++    queuedAttrEntries = new WeakSet();
++    pendingRequests = new Map();
++
++    const pageLang = detectPageLanguage();
++    if (
++      !restarting &&
++      pageLang &&
++      primaryLanguage(pageLang) === primaryLanguage(targetLanguage)
++    ) {
++      active = false;
++      reportStatus("already");
++      return;
++    }
++
++    reportStatus("translating");
++    scanRoot(document.documentElement, myGeneration);
++    startObserver(myGeneration);
++    scheduleFlush();
++  }
++
++  function stopTranslation(notify) {
++    generation++;
++    active = false;
++    if (observer) {
++      observer.disconnect();
++      observer = null;
++    }
++    if (flushTimer) {
++      clearTimeout(flushTimer);
++      flushTimer = 0;
++    }
++    restoreRecords();
++    pendingItems = [];
++    queuedTextNodes = new WeakSet();
++    queuedAttrEntries = new WeakSet();
++    pendingRequests = new Map();
++    translatedCount = 0;
++    lastError = "";
++    if (notify) {
++      reportStatus("idle");
++    }
++  }
++
++  function handleTranslationFailure(message) {
++    lastError = String(message || "");
++    active = false;
++    if (observer) {
++      observer.disconnect();
++      observer = null;
++    }
++    reportStatus("error", { message: lastError });
++  }
++
++  function restoreRecords() {
++    for (const [node, record] of textRecords) {
++      if (
++        node.isConnected &&
++        record.applied !== null &&
++        node.nodeValue === record.applied
++      ) {
++        node.nodeValue = record.original;
++      }
++    }
++    for (const [element, records] of attrRecords) {
++      if (!element.isConnected) {
++        continue;
++      }
++      for (const [attribute, record] of records) {
++        if (
++          record.applied !== null &&
++          element.getAttribute(attribute) === record.applied
++        ) {
++          element.setAttribute(attribute, record.original);
++        }
++      }
++    }
++    textRecords = new Map();
++    attrRecords = new Map();
++  }
++
++  function isNodeTranslationCurrent(node, record) {
++    return node.isConnected && record && node.nodeValue === record.original;
++  }
++
++  function enqueueTextNode(node) {
++    if (!active || !node || node.nodeType !== Node.TEXT_NODE) {
++      return;
++    }
++    const parent = node.parentElement;
++    if (!parent || shouldSkipElement(parent)) {
++      return;
++    }
++    const value = node.nodeValue;
++    if (!containsTranslatableText(value)) {
++      return;
++    }
++    const record = textRecords.get(node);
++    if (record) {
++      if (value === record.applied) {
++        return;
++      }
++      if (value === record.original && record.applied !== null) {
++        return;
++      }
++    }
++    if (queuedTextNodes.has(node)) {
++      return;
++    }
++    queuedTextNodes.add(node);
++    pendingItems.push({ kind: "text", node });
++    scheduleFlush();
++  }
++
++  function enqueueAttribute(element, attribute) {
++    if (!active || !element || !(element instanceof Element)) {
++      return;
++    }
++    if (shouldSkipElement(element)) {
++      return;
++    }
++    if (!element.hasAttribute(attribute)) {
++      return;
++    }
++    const value = element.getAttribute(attribute);
++    if (!containsTranslatableText(value)) {
++      return;
++    }
++    const existing = attrRecords.get(element);
++    const record = existing ? existing.get(attribute) : null;
++    if (record) {
++      if (value === record.applied) {
++        return;
++      }
++      if (value === record.original && record.applied !== null) {
++        return;
++      }
++    }
++    const entry = { element, attribute };
++    if (queuedAttrEntries.has(entry)) {
++      return;
++    }
++    queuedAttrEntries.add(entry);
++    pendingItems.push({ kind: "attribute", element, attribute, token: entry });
++    scheduleFlush();
++  }
++
++  function enqueueElementAttributes(element) {
++    if (!active || !element || !(element instanceof Element)) {
++      return;
++    }
++    if (shouldSkipElement(element)) {
++      return;
++    }
++    for (const attribute of TEXT_ATTRIBUTES) {
++      enqueueAttribute(element, attribute);
++    }
++    if (isTranslatableInputValue(element) && element.hasAttribute("value")) {
++      enqueueAttribute(element, "value");
++    }
++  }
++
++  function scanRoot(root, myGeneration) {
++    if (!active || generation !== myGeneration || !root) {
++      return;
++    }
++    if (root.nodeType === Node.TEXT_NODE) {
++      enqueueTextNode(root);
++      return;
++    }
++    if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_NODE) {
++      return;
++    }
++    if (root.nodeType === Node.ELEMENT_NODE) {
++      enqueueElementAttributes(root);
++    }
++    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
++    let node = walker.nextNode();
++    let scanned = 0;
++    while (node) {
++      enqueueTextNode(node);
++      scanned++;
++      if (scanned > 8000) {
++        break;
++      }
++      node = walker.nextNode();
++    }
++    if (root.querySelectorAll) {
++      const elements = root.querySelectorAll("*");
++      for (const element of elements) {
++        enqueueElementAttributes(element);
++      }
++    }
++  }
++
++  function startObserver(myGeneration) {
++    if (observer || !document.documentElement) {
++      return;
++    }
++    observer = new MutationObserver(mutations => {
++      if (!active || generation !== myGeneration) {
++        return;
++      }
++      for (const mutation of mutations) {
++        if (mutation.type === "childList") {
++          for (const added of mutation.addedNodes) {
++            if (added.nodeType === Node.TEXT_NODE) {
++              enqueueTextNode(added);
++            } else if (added.nodeType === Node.ELEMENT_NODE) {
++              scanRoot(added, myGeneration);
++            }
++          }
++        } else if (mutation.type === "characterData") {
++          const node = mutation.target;
++          const record = textRecords.get(node);
++          if (record && node.nodeValue === record.applied) {
++            continue;
++          }
++          if (record && node.nodeValue === record.original && record.applied !== null) {
++            continue;
++          }
++          enqueueTextNode(node);
++        } else if (mutation.type === "attributes") {
++          const element = mutation.target;
++          const attribute = mutation.attributeName;
++          if (!element || !(element instanceof Element) || !attribute) {
++            continue;
++          }
++          if (
++            !TEXT_ATTRIBUTES.includes(attribute) &&
++            !(attribute === "value" && isTranslatableInputValue(element))
++          ) {
++            continue;
++          }
++          const records = attrRecords.get(element);
++          const record = records ? records.get(attribute) : null;
++          const value = element.getAttribute(attribute);
++          if (record && value === record.applied) {
++            continue;
++          }
++          enqueueAttribute(element, attribute);
++        }
++      }
++      scheduleFlush();
++    });
++    observer.observe(document.documentElement, {
++      subtree: true,
++      childList: true,
++      characterData: true,
++      attributes: true,
++      attributeFilter: [...TEXT_ATTRIBUTES, "value"],
++    });
++  }
++
++  function scheduleFlush() {
++    if (flushTimer || !active) {
++      return;
++    }
++    flushTimer = setTimeout(() => {
++      flushTimer = 0;
++      flushBatch();
++    }, 70);
++  }
++
++  function takePendingItem(item) {
++    if (item.kind === "text") {
++      queuedTextNodes.delete(item.node);
++      const node = item.node;
++      if (!node.isConnected) {
++        return null;
++      }
++      const current = node.nodeValue || "";
++      const record = textRecords.get(node);
++      if (record) {
++        if (current === record.applied) {
++          return null;
++        }
++      }
++      const parts = splitWhitespace(current);
++      if (!parts.core || !containsTranslatableText(parts.core)) {
++        return null;
++      }
++      let core = parts.core;
++      if (core.length > MAX_TEXT_LENGTH) {
++        core = core.slice(0, MAX_TEXT_LENGTH);
++      }
++      const newRecord = {
++        original: current,
++        applied: null,
++        core,
++      };
++      textRecords.set(node, newRecord);
++      return {
++        kind: "text",
++        node,
++        record: newRecord,
++        prefix: parts.prefix,
++        suffix: parts.suffix,
++        core,
++      };
++    }
++
++    if (item.token) {
++      queuedAttrEntries.delete(item.token);
++    }
++    const element = item.element;
++    const attribute = item.attribute;
++    if (!element.isConnected || !element.hasAttribute(attribute)) {
++      return null;
++    }
++    const current = element.getAttribute(attribute) || "";
++    let records = attrRecords.get(element);
++    if (!records) {
++      records = new Map();
++      attrRecords.set(element, records);
++    }
++    const record = records.get(attribute);
++    if (record && current === record.applied) {
++      return null;
++    }
++    const parts = splitWhitespace(current);
++    if (!parts.core || !containsTranslatableText(parts.core)) {
++      return null;
++    }
++    let core = parts.core;
++    if (core.length > MAX_TEXT_LENGTH) {
++      core = core.slice(0, MAX_TEXT_LENGTH);
++    }
++    const newRecord = {
++      original: current,
++      applied: null,
++      core,
++    };
++    records.set(attribute, newRecord);
++    return {
++      kind: "attribute",
++      element,
++      attribute,
++      record: newRecord,
++      prefix: parts.prefix,
++      suffix: parts.suffix,
++      core,
++    };
++  }
++
++  function flushBatch() {
++    if (!active) {
++      return;
++    }
++    if (!port) {
++      return;
++    }
++    if (pendingItems.length === 0) {
++      checkComplete();
++      return;
++    }
++    const batch = pendingItems.splice(0, BATCH_SIZE);
++    const entries = [];
++    const uniqueTexts = [];
++    const textIndices = new Map();
++    for (const item of batch) {
++      const prepared = takePendingItem(item);
++      if (!prepared) {
++        continue;
++      }
++      let index = textIndices.get(prepared.core);
++      if (index === undefined) {
++        index = uniqueTexts.length;
++        textIndices.set(prepared.core, index);
++        uniqueTexts.push(prepared.core);
++      }
++      prepared.textIndex = index;
++      entries.push(prepared);
++    }
++    if (entries.length === 0) {
++      if (pendingItems.length > 0) {
++        scheduleFlush();
++      } else {
++        checkComplete();
++      }
++      return;
++    }
++    const requestId = `${Date.now()}-${++requestCounter}`;
++    pendingRequests.set(requestId, entries);
++    try {
++      port.postMessage({
++        type: "translateTexts",
++        requestId,
++        texts: uniqueTexts,
++        source: detectPageLanguage(),
++        target: targetLanguage,
++      });
++    } catch (error) {
++      pendingRequests.delete(requestId);
++      handleTranslationFailure("翻译服务连接中断");
++      return;
++    }
++    if (pendingItems.length > 0) {
++      scheduleFlush();
++    }
++  }
++
++  function applyTranslations(message) {
++    const requestId = String(message.requestId || "");
++    const entries = pendingRequests.get(requestId);
++    if (!entries) {
++      return;
++    }
++    pendingRequests.delete(requestId);
++    if (!active) {
++      return;
++    }
++    const translations = Array.isArray(message.translations) ? message.translations : [];
++    if (message.error) {
++      handleTranslationFailure(String(message.error));
++      return;
++    }
++    for (const entry of entries) {
++      const translated = translations[entry.textIndex];
++      if (typeof translated !== "string" || !translated.trim()) {
++        continue;
++      }
++      if (translated.trim() === entry.core) {
++        continue;
++      }
++      if (entry.kind === "text") {
++        const node = entry.node;
++        const record = legalTextRecord(node);
++        if (record !== entry.record || !isNodeTranslationCurrent(node, record)) {
++          continue;
++        }
++        node.nodeValue = entry.prefix + translated + entry.suffix;
++        record.applied = node.nodeValue;
++        translatedCount++;
++      } else {
++        const element = entry.element;
++        const records = attrRecords.get(element);
++        const record = records ? records.get(entry.attribute) : null;
++        if (record !== entry.record || !element.isConnected) {
++          continue;
++        }
++        if (element.getAttribute(entry.attribute) !== record.original) {
++          continue;
++        }
++        element.setAttribute(
++          entry.attribute,
++          entry.prefix + translated + entry.suffix
++        );
++        record.applied = element.getAttribute(entry.attribute);
++        translatedCount++;
++      }
++    }
++    if (pendingItems.length > 0) {
++      scheduleFlush();
++    } else {
++      checkComplete();
++    }
++  }
++
++  function legalTextRecord(node) {
++    return textRecords.get(node) || null;
++  }
++
++  function checkComplete() {
++    if (!active || pendingItems.length > 0 || pendingRequests.size > 0) {
++      return;
++    }
++    reportStatus("done");
++  }
++
++  window.addEventListener("pageshow", () => {
++    if (!port) {
++      connectPort();
++    }
++  });
++
++  window.addEventListener("pagehide", () => {
++    if (port) {
++      try {
++        port.disconnect();
++      } catch (error) {
++        // Ignore.
++      }
++      port = null;
++    }
++  });
++
++  connectPort();
++})();
