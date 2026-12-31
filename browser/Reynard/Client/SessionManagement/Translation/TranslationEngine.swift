@@ -3,6 +3,7 @@
 //  Reynard
 //
 
+import Combine
 import Foundation
 import SwiftUI
 import Translation
