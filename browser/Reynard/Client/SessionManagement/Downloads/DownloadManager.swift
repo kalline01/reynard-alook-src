@@ -9,6 +9,102 @@ import Foundation
 import GeckoView
 import Photos
 
+private final class DirectDownloadDelegate: NSObject, URLSessionDataDelegate {
+    private let destinationURL: URL
+    private let append: Bool
+    private var output: OutputStream?
+    private var session: URLSession?
+    private let onResponse: (HTTPURLResponse?) -> Bool
+    private let onProgress: (Int64) -> Void
+    private let onCompletion: (Bool, Error?) -> Void
+    private var didFinish = false
+
+    init(
+        destinationURL: URL,
+        append: Bool,
+        onResponse: @escaping (HTTPURLResponse?) -> Bool,
+        onProgress: @escaping (Int64) -> Void,
+        onCompletion: @escaping (Bool, Error?) -> Void
+    ) {
+        self.destinationURL = destinationURL
+        self.append = append
+        self.onResponse = onResponse
+        self.onProgress = onProgress
+        self.onCompletion = onCompletion
+    }
+
+    func start(request: URLRequest) -> URLSessionDataTask {
+        let configuration = URLSessionConfiguration.default
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 60 * 60 * 4
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        self.session = session
+        let task = session.dataTask(with: request)
+        task.resume()
+        return task
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        let httpResponse = response as? HTTPURLResponse
+        guard onResponse(httpResponse) else {
+            completionHandler(.cancel)
+            return
+        }
+
+        if append {
+            // A 200 response means the server ignored Range and restarted.
+            if httpResponse?.statusCode == 200 {
+                try? FileManager.default.removeItem(at: destinationURL)
+            }
+        }
+        guard let stream = OutputStream(url: destinationURL, append: append && httpResponse?.statusCode != 200) else {
+            completionHandler(.cancel)
+            return
+        }
+        output = stream
+        stream.open()
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard !data.isEmpty else { return }
+        let bytes = [UInt8](data)
+        let written = bytes.withUnsafeBufferPointer { buffer -> Int in
+            guard let base = buffer.baseAddress else { return 0 }
+            return output?.write(base, maxLength: bytes.count) ?? -1
+        }
+        guard written > 0 else {
+            dataTask.cancel()
+            return
+        }
+        onProgress(Int64(written))
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        finish(success: error == nil, error: error)
+    }
+
+    func cancel() {
+        finish(success: false, error: URLError(.cancelled))
+    }
+
+    private func finish(success: Bool, error: Error?) {
+        guard !didFinish else { return }
+        didFinish = true
+        output?.close()
+        output = nil
+        session?.invalidateAndCancel()
+        session = nil
+        onCompletion(success, error)
+    }
+}
+
 final class DownloadManager {
     static let shared = DownloadManager()
     
@@ -48,6 +144,9 @@ final class DownloadManager {
         var bytesPerSecond: Int64
         var lastProgressSample: ProgressSample?
         let autoSaveToPhotos: Bool
+        let usesURLSession: Bool
+        var directDelegate: DirectDownloadDelegate?
+        var directTask: URLSessionDataTask?
         
         init(
             id: UUID,
@@ -60,7 +159,8 @@ final class DownloadManager {
             contentLength: Int64?,
             etag: String?,
             response: WebResponse?,
-            autoSaveToPhotos: Bool = false
+            autoSaveToPhotos: Bool = false,
+            usesURLSession: Bool = false
         ) {
             self.id = id
             self.initiatorID = initiatorID
@@ -73,6 +173,7 @@ final class DownloadManager {
             self.etag = etag
             self.response = response
             self.autoSaveToPhotos = autoSaveToPhotos
+            self.usesURLSession = usesURLSession
             self.state = .downloading
             self.run = 0
             self.downloadedBytes = 0
@@ -194,7 +295,8 @@ final class DownloadManager {
                 contentLength: nil,
                 etag: nil,
                 response: nil,
-                autoSaveToPhotos: autoSaveToPhotos
+                autoSaveToPhotos: autoSaveToPhotos,
+                usesURLSession: true
             )
             self.fetchDownloads[download.id] = download
             DownloadStore.shared.save(
@@ -286,6 +388,8 @@ final class DownloadManager {
             if let download = self.fetchDownloads.removeValue(forKey: id) {
                 download.state = .cancelled
                 download.response?.body?.close()
+                download.directTask?.cancel()
+                download.directTask = nil
                 try? FileManager.default.removeItem(at: download.destinationURL)
                 DownloadStore.shared.save(
                     self.makePersistedEntry(for: download, state: .cancelled)
@@ -316,6 +420,8 @@ final class DownloadManager {
             download.state = .paused
             download.bytesPerSecond = 0
             download.lastProgressSample = nil
+            download.directTask?.cancel()
+            download.directTask = nil
             DownloadStore.shared.save(
                 self.makePersistedEntry(for: download, state: .paused)
             )
@@ -379,7 +485,8 @@ final class DownloadManager {
             contentLength: nil,
             etag: entry.etag,
             response: nil,
-            autoSaveToPhotos: entry.autoSaveToPhotos ?? false
+            autoSaveToPhotos: entry.autoSaveToPhotos ?? false,
+            usesURLSession: (entry.autoSaveToPhotos ?? false)
         )
     }
     
@@ -392,6 +499,10 @@ final class DownloadManager {
     }
     
     private func performDownload(_ download: FetchDownload, run: Int, usesFetch: Bool = false) async {
+        if download.usesURLSession {
+            await performURLSessionDownload(download, run: run)
+            return
+        }
         let (start, contentLength, cachedResponse) = stateQueue.sync {
             (download.downloadedBytes, download.contentLength, download.response)
         }
@@ -616,6 +727,96 @@ final class DownloadManager {
         }
     }
     
+    private func performURLSessionDownload(_ download: FetchDownload, run: Int) async {
+        let start = stateQueue.sync { download.downloadedBytes }
+        if let contentLength = stateQueue.sync(execute: { download.contentLength }),
+           start > 0,
+           start == contentLength {
+            stateQueue.sync { verifyDownloadLocked(download, run: run) }
+            return
+        }
+        guard let url = URL(string: download.url) else {
+            stateQueue.sync { failDownloadLocked(download, run: run) }
+            return
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var request = URLRequest(url: url)
+            request.setValue(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                forHTTPHeaderField: "User-Agent"
+            )
+            if start > 0 {
+                request.setValue("bytes=\(start)-", forHTTPHeaderField: "Range")
+            }
+            let delegate = DirectDownloadDelegate(
+                destinationURL: download.destinationURL,
+                append: start > 0,
+                onResponse: { [weak self] response in
+                    guard let response else { return false }
+                    let status = response.statusCode
+                    guard status == 200 || status == 206 else { return false }
+                    self?.stateQueue.sync {
+                        guard download.run == run else { return }
+                        if status == 200 && download.downloadedBytes > 0 {
+                            download.downloadedBytes = 0
+                        }
+                        if let mime = response.mimeType {
+                            download.mimeType = mime
+                        }
+                        let length: Int64?
+                        if status == 206,
+                           let range = response.value(forHTTPHeaderField: "Content-Range"),
+                           let total = range.split(separator: "/").last,
+                           let totalLength = Int64(total.trimmingCharacters(in: .whitespaces)) {
+                            length = totalLength
+                        } else {
+                            length = response.expectedContentLength > 0 ? response.expectedContentLength : nil
+                        }
+                        download.contentLength = length
+                    }
+                    return true
+                },
+                onProgress: { [weak self] bytesRead in
+                    guard let self else { return }
+                    self.stateQueue.sync {
+                        guard download.run == run,
+                              download.state == .downloading else { return }
+                        self.updateProgressLocked(download, bytesRead: bytesRead)
+                    }
+                },
+                onCompletion: { [weak self] success, _ in
+                    guard let self else { return }
+                    self.stateQueue.sync {
+                        guard download.run == run else {
+                            continuation.resume()
+                            return
+                        }
+                        download.directTask = nil
+                        download.directDelegate = nil
+                        if download.state == .downloading {
+                            if success {
+                                self.verifyDownloadLocked(download, run: run)
+                            } else {
+                                self.failDownloadLocked(download, run: run)
+                            }
+                        }
+                        continuation.resume()
+                    }
+                }
+            )
+            let task = delegate.start(request: request)
+            self.stateQueue.sync {
+                if download.run == run, download.state == .downloading {
+                    download.directDelegate = delegate
+                    download.directTask = task
+                } else {
+                    task.cancel()
+                }
+            }
+        }
+    }
+
     private func failDownloadLocked(_ download: FetchDownload, run: Int) {
         guard download.run == run,
               download.state == .downloading else {
