@@ -96,10 +96,6 @@ _ = NotificationCenter.default.addObserver(forName: UIApplication.didFinishLaunc
     HomepageWallpaper.loadImage()
     LaunchState.doAfterUIBecomesActive {
         HomepageRootViewController.preloadFavoriteFavicons()
-        // Keep the first screen free of version/extension network work.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-            BrowserUpdates.shared.startIfNeeded()
-        }
     }
 }
 

@@ -32,6 +32,7 @@ final class DownloadsCoordinator {
     private var confirmationWindow: UIWindow?
     private var storeObserver: NSObjectProtocol?
     private var lastDownloadObserver: NSObjectProtocol?
+    private var videoDownloadObserver: NSObjectProtocol?
     
     init(delegate: DownloadsCoordinatorDelegate) {
         self.delegate = delegate
@@ -43,6 +44,9 @@ final class DownloadsCoordinator {
         }
         if let lastDownloadObserver {
             NotificationCenter.default.removeObserver(lastDownloadObserver)
+        }
+        if let videoDownloadObserver {
+            NotificationCenter.default.removeObserver(videoDownloadObserver)
         }
     }
     
@@ -69,6 +73,37 @@ final class DownloadsCoordinator {
             }
             self.delegate?.downloadsCoordinatorDidFinishLastDownload(self)
         }
+        
+        videoDownloadObserver = NotificationCenter.default.addObserver(
+            forName: .videoFullscreenDownloadRequested,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            self?.enqueueFullscreenVideoDownload(notification)
+        }
+    }
+    
+    private func enqueueFullscreenVideoDownload(_ notification: Notification) {
+        guard let userInfo = notification.userInfo,
+              let urlString = userInfo["url"] as? String,
+              let sourceURL = URL(string: urlString) else {
+            return
+        }
+        let title = (userInfo["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suggestedName = (title?.isEmpty == false) ? title : nil
+        let fileName = DownloadStore.shared.resolvedFileName(
+            suggestedFileName: suggestedName,
+            sourceURL: sourceURL,
+            mimeType: "video/mp4"
+        )
+        DownloadManager.shared.startDownload(
+            url: urlString,
+            fileName: fileName,
+            mimeType: "video/mp4",
+            isPrivate: false,
+            initiatorID: initiatorID,
+            autoSaveToPhotos: true
+        )
     }
     
     func syncToolbarButtonState() {

@@ -8,33 +8,24 @@
 import Foundation
 
 enum SearchEngine: String, CaseIterable {
-    case google
-    case yahoo
-    case bing
-    case brave
-    case duckDuckGo
-    case ecosia
-    case startpage
+    case baidu
+    case sogou
+    case so360
+    case toutiao
     case custom
     
     var displayName: String {
         switch self {
-        case .google:
-            return "Google"
-        case .yahoo:
-            return "Yahoo"
-        case .bing:
-            return "Bing"
-        case .brave:
-            return "Brave"
-        case .duckDuckGo:
-            return "DuckDuckGo"
-        case .ecosia:
-            return "Ecosia"
-        case .startpage:
-            return "Startpage"
+        case .baidu:
+            return "百度"
+        case .sogou:
+            return "搜狗"
+        case .so360:
+            return "360搜索"
+        case .toutiao:
+            return "头条搜索"
         case .custom:
-            return NSLocalizedString("Custom", comment: "Search engine option")
+            return "自定义"
         }
     }
     
@@ -55,20 +46,14 @@ enum SearchEngine: String, CaseIterable {
     
     private var queryTemplate: String? {
         switch self {
-        case .google:
-            return "https://www.google.com/search?q=%s"
-        case .yahoo:
-            return "https://search.yahoo.com/search?p=%s"
-        case .bing:
-            return "https://www.bing.com/search?q=%s"
-        case .brave:
-            return "https://search.brave.com/search?q=%s"
-        case .duckDuckGo:
-            return "https://duckduckgo.com/?q=%s"
-        case .ecosia:
-            return "https://www.ecosia.org/search?q=%s"
-        case .startpage:
-            return "https://www.startpage.com/sp/search?query=%s"
+        case .baidu:
+            return "https://www.baidu.com/s?wd=%s"
+        case .sogou:
+            return "https://www.sogou.com/web?query=%s"
+        case .so360:
+            return "https://www.so.com/s?q=%s"
+        case .toutiao:
+            return "https://so.toutiao.com/search?keyword=%s"
         case .custom:
             return nil
         }
@@ -79,13 +64,13 @@ enum SearchEngine: String, CaseIterable {
         case .custom:
             let customQueryTemplate = Prefs.SearchSettings.customSearchTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
             guard canSearch(using: customQueryTemplate) else {
-                return SearchEngine.google.queryTemplate!
+                return SearchEngine.baidu.queryTemplate!
             }
             
             let exampleDestination = customQueryTemplate.replacingOccurrences(of: "%s", with: "reynard")
             return URLUtils.isWebURL(exampleDestination) ? customQueryTemplate : "https://\(customQueryTemplate)"
         case let engine:
-            return engine.queryTemplate ?? SearchEngine.google.queryTemplate!
+            return engine.queryTemplate ?? SearchEngine.baidu.queryTemplate!
         }
     }
 }

@@ -9,12 +9,9 @@ import Foundation
 
 final class SearchCompletion {
     enum Provider: String, CaseIterable {
-        case google
-        case yahoo
-        case bing
-        case duckduckgo
-        case ecosia
-        case startpage
+        case baidu
+        case sogou
+        case so360
     }
     
     private static let cachedQueryCount = 100
@@ -23,7 +20,7 @@ final class SearchCompletion {
     private let urlSession: URLSession
     private var cachedCompletions = SearchResultCache<[String]>(countLimit: cachedQueryCount)
     
-    init(provider: Provider = .google, urlSession: URLSession = .shared) {
+    init(provider: Provider = .baidu, urlSession: URLSession = .shared) {
         self.provider = provider
         self.urlSession = urlSession
     }
@@ -69,12 +66,9 @@ final class SearchCompletion {
 extension SearchCompletion.Provider {
     var name: String {
         switch self {
-        case .google: return "Google"
-        case .yahoo: return "Yahoo"
-        case .bing: return "Bing"
-        case .duckduckgo: return "DuckDuckGo"
-        case .ecosia: return "Ecosia"
-        case .startpage: return "Startpage"
+        case .baidu: return "百度"
+        case .sogou: return "搜狗"
+        case .so360: return "360搜索"
         }
     }
 }
@@ -84,36 +78,28 @@ private extension SearchCompletion.Provider {
         let endpoint: String
         let queryItems: [URLQueryItem]
         switch self {
-        case .google:
-            endpoint = "https://www.google.com/complete/search"
+        case .baidu:
+            endpoint = "https://suggestion.baidu.com/su"
             queryItems = [
-                URLQueryItem(name: "client", value: "firefox"),
-                URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "wd", value: query),
+                URLQueryItem(name: "ie", value: "utf-8"),
+                URLQueryItem(name: "cb", value: ""),
             ]
-        case .yahoo:
-            endpoint = "https://search.yahoo.com/sugg/chrome"
+        case .sogou:
+            endpoint = "https://www.sogou.com/suggnew/ajajjson"
             queryItems = [
-                URLQueryItem(name: "output", value: "fxjson"),
-                URLQueryItem(name: "command", value: query),
+                URLQueryItem(name: "key", value: query),
+                URLQueryItem(name: "type", value: "web"),
+                URLQueryItem(name: "encodein", value: "utf-8"),
+                URLQueryItem(name: "encodeout", value: "utf-8"),
             ]
-        case .bing:
-            endpoint = "https://api.bing.com/osjson.aspx"
-            queryItems = [URLQueryItem(name: "query", value: query)]
-        case .duckduckgo:
-            endpoint = "https://duckduckgo.com/ac/"
+        case .so360:
+            endpoint = "https://sug.so.360.cn/suggest"
             queryItems = [
-                URLQueryItem(name: "q", value: query),
-                URLQueryItem(name: "type", value: "list"),
+                URLQueryItem(name: "word", value: query),
+                URLQueryItem(name: "encodein", value: "utf-8"),
+                URLQueryItem(name: "encodeout", value: "utf-8"),
             ]
-        case .ecosia:
-            endpoint = "https://ac.ecosia.org/autocomplete"
-            queryItems = [
-                URLQueryItem(name: "q", value: query),
-                URLQueryItem(name: "type", value: "list"),
-            ]
-        case .startpage:
-            endpoint = "https://www.startpage.com/osuggestions"
-            queryItems = [URLQueryItem(name: "q", value: query)]
         }
         
         var components = URLComponents(string: endpoint)
@@ -126,15 +112,62 @@ private extension SearchCompletion {
     static func parse(data: Data?, response: URLResponse?) -> [String]? {
         guard let data,
               let response = response as? HTTPURLResponse,
-              (200..<300).contains(response.statusCode),
-              let payload = decodePayload(data: data, response: response),
-              payload.count > 1,
-              let suggestions = payload[1] as? [Any] else {
+              (200..<300).contains(response.statusCode) else {
             return nil
         }
         
+        if let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
+            if let array = json as? [Any] {
+                if array.count > 1, let suggestions = array[1] as? [Any] {
+                    return cleaned(suggestions)
+                }
+                if let dict = array.first as? [String: Any], let suggestions = dict["s"] as? [Any] {
+                    return cleaned(suggestions)
+                }
+            }
+            if let dict = json as? [String: Any], let suggestions = dict["s"] as? [Any] {
+                return cleaned(suggestions)
+            }
+        }
+        
+        // Baidu responds with a JSONP wrapper: window.baidu.sug({q:"…",s:[…]});
+        if let text = decodedText(data: data, response: response),
+           let markerRange = text.range(of: "\"s\":[") ?? text.range(of: "\"s\": [") {
+            let remainder = text[markerRange.upperBound...]
+            if let closing = remainder.firstIndex(of: "]") {
+                let arrayJSON = "[\(remainder[..<closing])]"
+                if let array = try? JSONSerialization.jsonObject(
+                    with: Data(arrayJSON.utf8),
+                    options: [.fragmentsAllowed]
+                ) as? [Any] {
+                    return cleaned(array)
+                }
+            }
+        }
+        
+        return nil
+    }
+    
+    static func decodedText(data: Data, response: URLResponse) -> String? {
+        if let encodingName = response.textEncodingName,
+           let encoding = String.Encoding.ianaCharacterSetName(encodingName),
+           let text = String(data: data, encoding: encoding) {
+            return text
+        }
+        if let text = String(data: data, encoding: .utf8) {
+            return text
+        }
+        let gb18030 = String.Encoding(
+            rawValue: CFStringConvertEncodingToNSStringEncoding(
+                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
+            )
+        )
+        return String(data: data, encoding: gb18030)
+    }
+    
+    static func cleaned(_ values: [Any]) -> [String] {
         var seenSuggestions = Set<String>()
-        return suggestions.compactMap { value in
+        return values.compactMap { value in
             guard let suggestion = value as? String else {
                 return nil
             }
@@ -146,20 +179,5 @@ private extension SearchCompletion {
             
             return trimmed
         }
-    }
-    
-    static func decodePayload(data: Data, response: URLResponse) -> [Any]? {
-        if let payload = try? JSONSerialization.jsonObject(with: data) as? [Any] {
-            return payload
-        }
-        
-        guard let encodingName = response.textEncodingName,
-              let encoding = String.Encoding.ianaCharacterSetName(encodingName),
-              let text = String(data: data, encoding: encoding),
-              let utf8Data = text.data(using: .utf8) else {
-            return nil
-        }
-        
-        return try? JSONSerialization.jsonObject(with: utf8Data) as? [Any]
     }
 }

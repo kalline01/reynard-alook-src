@@ -7,6 +7,7 @@
 
 import Foundation
 import GeckoView
+import Photos
 
 final class DownloadManager {
     static let shared = DownloadManager()
@@ -46,6 +47,7 @@ final class DownloadManager {
         var downloadedBytes: Int64
         var bytesPerSecond: Int64
         var lastProgressSample: ProgressSample?
+        let autoSaveToPhotos: Bool
         
         init(
             id: UUID,
@@ -57,7 +59,8 @@ final class DownloadManager {
             mimeType: String?,
             contentLength: Int64?,
             etag: String?,
-            response: WebResponse?
+            response: WebResponse?,
+            autoSaveToPhotos: Bool = false
         ) {
             self.id = id
             self.initiatorID = initiatorID
@@ -69,6 +72,7 @@ final class DownloadManager {
             self.contentLength = contentLength
             self.etag = etag
             self.response = response
+            self.autoSaveToPhotos = autoSaveToPhotos
             self.state = .downloading
             self.run = 0
             self.downloadedBytes = 0
@@ -156,6 +160,41 @@ final class DownloadManager {
                 contentLength: response.contentLength,
                 etag: response.header("ETag"),
                 response: response
+            )
+            self.fetchDownloads[download.id] = download
+            DownloadStore.shared.save(
+                self.makePersistedEntry(for: download, state: .inProgress)
+            )
+            self.startLocked(download)
+            self.postDidStartDownload()
+            self.postDidChange()
+        }
+    }
+    
+    /// Queue a direct video/media download from the fullscreen player. The
+    /// task appears in Downloads, and on completion the file is imported into
+    /// Photos and the duplicate local file is removed.
+    func startDownload(
+        url: String,
+        fileName: String,
+        mimeType: String?,
+        isPrivate: Bool,
+        initiatorID: UUID,
+        autoSaveToPhotos: Bool
+    ) {
+        stateQueue.sync {
+            let download = FetchDownload(
+                id: UUID(),
+                initiatorID: initiatorID,
+                url: url,
+                isPrivate: isPrivate,
+                destinationURL: DownloadStore.shared.makeUniqueDestinationURL(for: fileName),
+                addedAt: Date(),
+                mimeType: mimeType,
+                contentLength: nil,
+                etag: nil,
+                response: nil,
+                autoSaveToPhotos: autoSaveToPhotos
             )
             self.fetchDownloads[download.id] = download
             DownloadStore.shared.save(
@@ -339,7 +378,8 @@ final class DownloadManager {
             mimeType: entry.mimeType,
             contentLength: nil,
             etag: entry.etag,
-            response: nil
+            response: nil,
+            autoSaveToPhotos: entry.autoSaveToPhotos ?? false
         )
     }
     
@@ -536,6 +576,38 @@ final class DownloadManager {
         DownloadStore.shared.markUnviewed(id: download.id, initiatorID: download.initiatorID)
         postDidChange()
         postDidFinishDownloadLocked()
+        if download.autoSaveToPhotos {
+            saveToPhotosAndRemoveLocalFile(download)
+        }
+    }
+    
+    private func saveToPhotosAndRemoveLocalFile(_ download: FetchDownload) {
+        let fileURL = download.destinationURL
+        let fileSize = DownloadStore.shared.resolvedFileSize(at: fileURL) ?? download.downloadedBytes
+        PHPhotoLibrary.requestAuthorization { [weak self] status in
+            guard status == .authorized || status == .limited else {
+                return
+            }
+            PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileURL)
+            } completionHandler: { [weak self] success, _ in
+                guard success, let self else {
+                    return
+                }
+                try? FileManager.default.removeItem(at: fileURL)
+                self.stateQueue.async {
+                    DownloadStore.shared.save(
+                        self.makePersistedEntry(
+                            for: download,
+                            state: .completed,
+                            fileSize: fileSize,
+                            savedToPhotos: true
+                        )
+                    )
+                    self.postDidChange()
+                }
+            }
+        }
     }
     
     private func failDownloadLocked(_ download: FetchDownload, run: Int) {
@@ -594,7 +666,8 @@ final class DownloadManager {
     private func makePersistedEntry(
         for download: FetchDownload,
         state: DownloadStore.PersistedDownloadState,
-        fileSize: Int64 = 0
+        fileSize: Int64 = 0,
+        savedToPhotos: Bool? = nil
     ) -> DownloadStore.PersistedDownloadEntry {
         return DownloadStore.PersistedDownloadEntry(
             id: download.id,
@@ -606,7 +679,9 @@ final class DownloadManager {
             addedAt: download.addedAt,
             isPrivate: download.isPrivate,
             etag: download.etag,
-            state: state
+            state: state,
+            savedToPhotos: savedToPhotos,
+            autoSaveToPhotos: download.autoSaveToPhotos
         )
     }
     
@@ -625,7 +700,9 @@ final class DownloadManager {
             addedAt: download.addedAt,
             isPrivate: nil,
             etag: nil,
-            state: state
+            state: state,
+            savedToPhotos: nil,
+            autoSaveToPhotos: nil
         )
     }
     
@@ -646,7 +723,8 @@ final class DownloadManager {
                     totalBytes: download.contentLength,
                     downloadedBytes: download.downloadedBytes,
                     bytesPerSecond: download.bytesPerSecond,
-                    addedAt: download.addedAt
+                    addedAt: download.addedAt,
+                    savedToPhotos: false
                 )
             }
         
@@ -664,7 +742,8 @@ final class DownloadManager {
                     totalBytes: nil,
                     downloadedBytes: 0,
                     bytesPerSecond: 0,
-                    addedAt: active.addedAt
+                    addedAt: active.addedAt,
+                    savedToPhotos: false
                 )
             }
         

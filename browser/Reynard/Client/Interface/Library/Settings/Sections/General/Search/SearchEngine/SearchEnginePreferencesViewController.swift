@@ -15,8 +15,8 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
             switch self {
             case .engines:
                 return SettingsSectionText(
-                    headerTitle: NSLocalizedString("Search Engine", comment: ""),
-                    footerTitle: String(format: NSLocalizedString("Use %%s for search terms, as in example.com\u{2060}/\u{2060}search\u{2060}?\u{2060}q\u{2060}=\u{2060}%%s.", comment: "Literal %s, word joiners"))
+                    headerTitle: "搜索引擎",
+                    footerTitle: "默认使用百度搜索；自定义模板用 %s 代表搜索词，例如 https://example.com/search?q=%s"
                 )
             }
         }
@@ -24,7 +24,7 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
     
     init() {
         super.init(style: .insetGrouped)
-        title = NSLocalizedString("Search Engine", comment: "")
+        title = "搜索引擎"
     }
     
     required init?(coder: NSCoder) {
@@ -113,7 +113,7 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
         guard normalizedTemplate.contains("%s"),
               URLUtils.normalizedCustomURL(from: normalizedTemplate.replacingOccurrences(of: "%s", with: "reynard")) != nil else {
             Prefs.SearchSettings.customSearchTemplate = submittedText
-            Prefs.SearchSettings.searchEngine = .google
+            Prefs.SearchSettings.searchEngine = .baidu
             tableView.reloadSections(IndexSet(integer: 0), with: .none)
             return false
         }
@@ -138,7 +138,7 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
         guard normalizedTemplate.contains("%s"),
               URLUtils.normalizedCustomURL(from: normalizedTemplate.replacingOccurrences(of: "%s", with: "reynard")) != nil else {
             Prefs.SearchSettings.customSearchTemplate = editedText
-            Prefs.SearchSettings.searchEngine = .google
+            Prefs.SearchSettings.searchEngine = .baidu
             tableView.reloadSections(IndexSet(integer: 0), with: .none)
             return
         }
@@ -154,13 +154,13 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
     private func normalizeSelectedSearchEngine() {
         if Prefs.SearchSettings.searchEngine == .custom,
            !SearchEngine.canSearch(using: Prefs.SearchSettings.customSearchTemplate) {
-            Prefs.SearchSettings.searchEngine = .google
+            Prefs.SearchSettings.searchEngine = .baidu
         }
     }
     
     private func clearCustomSearchTemplate(_ textField: UITextField) {
         Prefs.SearchSettings.customSearchTemplate = ""
-        Prefs.SearchSettings.searchEngine = .google
+        Prefs.SearchSettings.searchEngine = .baidu
         textField.text = ""
         tableView.reloadSections(IndexSet(integer: 0), with: .none)
     }
@@ -195,6 +195,6 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
             return Prefs.SearchSettings.searchEngine
         }
         
-        return SearchEngine.canSearch(using: Prefs.SearchSettings.customSearchTemplate) ? .custom : .google
+        return SearchEngine.canSearch(using: Prefs.SearchSettings.customSearchTemplate) ? .custom : .baidu
     }
 }

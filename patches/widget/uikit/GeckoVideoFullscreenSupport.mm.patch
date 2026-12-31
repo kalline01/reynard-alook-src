@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000000..222222222222
 --- /dev/null
 +++ b/widget/uikit/GeckoVideoFullscreenSupport.mm
-@@ -0,0 +1,2819 @@
+@@ -0,0 +1,2754 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -212,7 +212,6 @@ index 000000000000..222222222222
 +- (void)handleForwardButton;
 +- (void)handleShareButton;
 +- (void)handleDownloadButton;
-+- (void)downloadURL:(NSURL*)url;
 +- (UIImage*)overlaySliderThumbImage;
 +- (void)applyFullscreenOrientation;
 +- (void)restoreFullscreenOrientation;
@@ -1869,84 +1868,20 @@ index 000000000000..222222222222
 +    [src release];
 +    return;
 +  }
++  NSString* title = mVideoTitle.length > 0 ? [mVideoTitle copy] : @"";
++  [[NSNotificationCenter defaultCenter]
++      postNotificationName:@"ReynardVideoFullscreenDownloadRequested"
++                    object:nil
++                  userInfo:@{
++                    @"url" : src,
++                    @"title" : title
++                  }];
++  [title release];
 +  [src release];
 +  [self showHUDWithSymbol:@"arrow.down.circle"
-+                     text:GeckoVideoLocalizedText(@"正在下载视频…", @"Downloading…")
-+               hideAfter:30.0];
-+  [self downloadURL:url];
-+}
-+
-+- (void)downloadURL:(NSURL*)url {
-+  NSURLSessionDownloadTask* task =
-+      [[NSURLSession sharedSession]
-+          downloadTaskWithURL:url
-+            completionHandler:^(NSURL* location, NSURLResponse* response,
-+                                NSError* error) {
-+              if (error || !location) {
-+                dispatch_async(dispatch_get_main_queue(), ^{
-+                  [self showHUDWithSymbol:@"xmark.circle"
-+                                     text:GeckoVideoLocalizedText(@"下载失败",
-+                                                                 @"Download failed")
-+                               hideAfter:1.8];
-+                });
-+                return;
-+              }
-+              NSString* ext = url.pathExtension.length > 0 ? url.pathExtension : @"mp4";
-+              NSString* dest =
-+                  [NSTemporaryDirectory()
-+                      stringByAppendingPathComponent:
-+                          [NSString stringWithFormat:@"reynard-video-%@.%@",
-+                                                     [[NSUUID UUID] UUIDString], ext]];
-+              NSError* moveError = nil;
-+              [[NSFileManager defaultManager] moveItemAtURL:location
-+                                                       toURL:[NSURL fileURLWithPath:dest]
-+                                                       error:&moveError];
-+              if (moveError) {
-+                dispatch_async(dispatch_get_main_queue(), ^{
-+                  [self showHUDWithSymbol:@"xmark.circle"
-+                                     text:GeckoVideoLocalizedText(@"下载失败",
-+                                                                 @"Download failed")
-+                               hideAfter:1.8];
-+                });
-+                return;
-+              }
-+              [PHPhotoLibrary
-+                  requestAuthorization:^(PHAuthorizationStatus status) {
-+                    if (status != PHAuthorizationStatusAuthorized &&
-+                        status != PHAuthorizationStatusLimited) {
-+                      [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
-+                      dispatch_async(dispatch_get_main_queue(), ^{
-+                        [self showHUDWithSymbol:@"lock.circle"
-+                                           text:GeckoVideoLocalizedText(@"需要相册权限",
-+                                                                       @"Photo access needed")
-+                                     hideAfter:1.8];
-+                      });
-+                      return;
-+                    }
-+                    [[PHPhotoLibrary sharedPhotoLibrary]
-+                        performChanges:^{
-+                          [PHAssetChangeRequest
-+                              creationRequestForAssetFromVideoAtFileURL:
-+                                  [NSURL fileURLWithPath:dest]];
-+                        }
-+                        completionHandler:^(BOOL success, NSError* saveError) {
-+                          [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
-+                          dispatch_async(dispatch_get_main_queue(), ^{
-+                            [self showHUDWithSymbol:success ? @"checkmark.circle"
-+                                                             : @"xmark.circle"
-+                                               text:success
-+                                                        ? GeckoVideoLocalizedText(
-+                                                              @"已保存到相册",
-+                                                              @"Saved to Photos")
-+                                                        : GeckoVideoLocalizedText(
-+                                                              @"保存失败",
-+                                                              @"Save failed")
-+                                         hideAfter:1.8];
-+                          });
-+                        }];
-+                  }];
-+            }];
-+  [task resume];
++                     text:GeckoVideoLocalizedText(@"已加入下载列表",
++                                                 @"Added to Downloads")
++               hideAfter:1.6];
 +}
 +
 +- (void)handlePan:(UIPanGestureRecognizer*)recognizer {

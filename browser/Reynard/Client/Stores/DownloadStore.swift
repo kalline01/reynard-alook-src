@@ -44,6 +44,7 @@ nonisolated struct DownloadItemSnapshot {
     let downloadedBytes: Int64
     let bytesPerSecond: Int64
     let addedAt: Date
+    let savedToPhotos: Bool
 }
 
 final class DownloadStore {
@@ -68,6 +69,8 @@ final class DownloadStore {
         let isPrivate: Bool?
         let etag: String?
         var state: PersistedDownloadState?
+        var savedToPhotos: Bool?
+        var autoSaveToPhotos: Bool?
         
         var effectiveState: PersistedDownloadState {
             return state ?? .completed
@@ -182,7 +185,8 @@ final class DownloadStore {
                     totalBytes: isCompleted ? entry.fileSize : nil,
                     downloadedBytes: isCompleted ? entry.fileSize : 0,
                     bytesPerSecond: 0,
-                    addedAt: entry.addedAt
+                    addedAt: entry.addedAt,
+                    savedToPhotos: entry.savedToPhotos ?? false
                 )
             }
         }

@@ -126,7 +126,7 @@ final class DownloadItemCell: UITableViewCell {
     
     func configure(with item: DownloadItemSnapshot) {
         fileNameLabel.text = item.fileName
-        let isDeleted = item.state == .completed && !item.fileExists
+        let isDeleted = item.state == .completed && !item.fileExists && !item.savedToPhotos
         let isUnavailable = isDeleted || item.state == .cancelled || item.state == .failed
         contentView.alpha = isUnavailable ? 0.45 : 1
         fileNameLabel.textColor = isUnavailable ? .secondaryLabel : .label
@@ -161,7 +161,11 @@ final class DownloadItemCell: UITableViewCell {
             
         case .completed:
             representedDownloadID = item.id
-            statusLabel.text = item.fileExists ? (item.totalBytes.map { Self.formattedByteCount($0) } ?? NSLocalizedString("Unknown size", comment: "")) : NSLocalizedString("Deleted", comment: "")
+            if item.savedToPhotos && !item.fileExists {
+                statusLabel.text = "已保存到相册"
+            } else {
+                statusLabel.text = item.fileExists ? (item.totalBytes.map { Self.formattedByteCount($0) } ?? NSLocalizedString("Unknown size", comment: "")) : NSLocalizedString("Deleted", comment: "")
+            }
             progressView.isHidden = true
             progressView.progress = 0
             fileIconView.transform = .identity

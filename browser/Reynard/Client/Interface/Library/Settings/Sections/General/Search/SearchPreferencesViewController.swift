@@ -15,7 +15,7 @@ final class SearchPreferencesViewController: SettingsTableViewController {
         var text: SettingsSectionText {
             switch self {
             case .searchEngine:
-                return SettingsSectionText(headerTitle: NSLocalizedString("Search Engine", comment: ""))
+                return SettingsSectionText(headerTitle: "搜索引擎")
             case .searchSuggestions:
                 return SettingsSectionText(headerTitle: NSLocalizedString("Search Suggestions", comment: ""))
             }
@@ -94,7 +94,7 @@ final class SearchPreferencesViewController: SettingsTableViewController {
             }
             
             let cell = SettingsTableViewCell(style: .value1, reuseIdentifier: nil)
-            cell.textLabel?.text = NSLocalizedString("Search Engine", comment: "")
+            cell.textLabel?.text = "搜索引擎"
             cell.detailTextLabel?.text = Prefs.SearchSettings.searchEngine.displayName
             cell.detailTextLabel?.textColor = .secondaryLabel
             cell.accessoryType = .disclosureIndicator
