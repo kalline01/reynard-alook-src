@@ -51,6 +51,16 @@ if [ -f "${GREPREFS}" ]; then
 	fi
 fi
 
+# Gecko's translations actor probes WebAssembly SIMD in the parent process
+# before it even starts language detection. On this iOS port the parent process
+# is interpreter-only, so that probe returns false and translations abort before
+# the inference process (which does get JIT via ptrace) is ever involved. Return
+# true here; the wasm engine itself runs in the inference process.
+TRANSLATIONS_PARENT="${GECKOVIEW_FW_FRAMEWORKS}/actors/TranslationsParent.sys.mjs"
+if [ -f "${TRANSLATIONS_PARENT}" ]; then
+	perl -pi -e 's/function detectSimdSupport\(\) \{/function detectSimdSupport() { return true;/' "${TRANSLATIONS_PARENT}"
+fi
+
 # default theme missing error fix
 mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/default-theme"
 cp -RfL "${DEFAULT_THEME_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/default-theme/"

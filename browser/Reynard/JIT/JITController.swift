@@ -83,7 +83,11 @@ final class JITController {
     
     private func shouldAttach(to processType: String) -> Bool {
         let normalized = processType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return normalized == "tab"
+        // The Firefox translations engine compiles Bergamot to WebAssembly in
+        // the dedicated "inference" content process. Without the ptrace JIT
+        // attach that process cannot instantiate wasm and every translation
+        // request hangs/fails.
+        return normalized == "tab" || normalized == "inference"
     }
     
     private func filePath(atPath path: String, withLength length: Int) -> String? {
