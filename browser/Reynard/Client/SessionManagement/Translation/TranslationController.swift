@@ -46,6 +46,7 @@ final class TranslationController: NSObject, TranslationDelegate {
     private var lastPresentedError: [UUID: String] = [:]
     private var lastPresentedNotice: [UUID: String] = [:]
     private var downloadNoticeShown: Set<String> = []
+    private var diagnosticsInFlight: Set<UUID> = []
 
     init(delegate: TranslationControllerDelegate) {
         self.delegate = delegate
@@ -109,6 +110,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         Prefs.TranslationSettings.targetLanguage = targetCode
         lastPresentedError.removeValue(forKey: tab.id)
         lastPresentedNotice.removeValue(forKey: tab.id)
+        runEngineDiagnostics(for: tab)
 
         if wasActive && Self.engineTargetTag(previousTarget).lowercased() != Self.engineTargetTag(targetCode).lowercased() {
             // GeckoView's translate() reloads the page when a pair is already
@@ -200,6 +202,49 @@ final class TranslationController: NSObject, TranslationDelegate {
         }
     }
 
+    private func runEngineDiagnostics(for tab: Tab) {
+        guard !diagnosticsInFlight.contains(tab.id) else {
+            return
+        }
+        diagnosticsInFlight.insert(tab.id)
+        Task { @MainActor [weak self, weak tab] in
+            guard let self, let tab else {
+                return
+            }
+            defer { self.diagnosticsInFlight.remove(tab.id) }
+            let engine = await GeckoRuntimeTranslation.engineSupportProbe()
+            let pref = await GeckoRuntimeTranslation.boolPrefProbe(
+                "browser.translations.enable"
+            )
+            guard var state = self.states[tab.id],
+                  state.isRequested || state.isActive else {
+                return
+            }
+            if engine == "false" {
+                state.isRequested = false
+                state.isActive = false
+                state.translateStarted = false
+                state.isAwaitingReload = false
+                state.inFlightPair = nil
+                state.inFlightURL = nil
+                state.inFlightToken = nil
+                self.states[tab.id] = state
+                self.timeoutTasks.removeValue(forKey: tab.id)?.cancel()
+                self.presentError(
+                    "内置翻译引擎未启用：Gecko 返回 IsTranslationEngineSupported=false（browser.translations.enable \(pref)）。这说明当前 iOS Gecko 的 WebAssembly SIMD 检测未通过。",
+                    for: tab
+                )
+                return
+            }
+            if engine.hasPrefix("error:") {
+                self.presentNotice(
+                    "翻译引擎探测异常：\(engine)；开关 \(pref)",
+                    for: tab
+                )
+            }
+        }
+    }
+
     private func scheduleLanguageTimeout(for tab: Tab, seconds: TimeInterval) {
         timeoutTasks[tab.id]?.cancel()
         let nanoseconds = UInt64(max(seconds, 1) * 1_000_000_000)
@@ -238,10 +283,19 @@ final class TranslationController: NSObject, TranslationDelegate {
             state.inFlightURL = nil
             state.inFlightToken = nil
             self.states[tab.id] = state
-            self.presentError(
-                "未能识别当前页面的语言，翻译没有开始。请等页面加载完成后重试。",
-                for: tab
-            )
+            Task { @MainActor [weak self, weak tab] in
+                guard let self, let tab else {
+                    return
+                }
+                let engine = await GeckoRuntimeTranslation.engineSupportProbe()
+                let pref = await GeckoRuntimeTranslation.boolPrefProbe(
+                    "browser.translations.enable"
+                )
+                self.presentError(
+                    "未能识别当前页面的语言（引擎=\(engine)，开关 \(pref)）。",
+                    for: tab
+                )
+            }
         }
         timeoutTasks[tab.id] = task
     }
