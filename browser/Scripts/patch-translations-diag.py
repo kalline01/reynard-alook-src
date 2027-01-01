@@ -347,11 +347,18 @@ reps = [
         );
       try {
         const retryWindow = browser.ownerGlobal;
+        const retryBrowser = browser;
         if (retryWindow?.setTimeout) {
           for (const delay of [800, 2500, 6000, 12000]) {
             retryWindow.setTimeout(() => {
               try {
-                actor.retryLanguageDetection("timer-" + delay);
+                const __retryActor =
+                  retryBrowser.browsingContext?.currentWindowGlobal?.getActor(
+                    "Translations"
+                  );
+                if (__retryActor?.retryLanguageDetection) {
+                  __retryActor.retryLanguageDetection("timer-" + delay);
+                }
               } catch (e) {}
             }, delay);
           }
