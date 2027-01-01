@@ -62,15 +62,15 @@ final class TranslationController: NSObject, TranslationDelegate {
         }
         var lines = debugTraces[tab.id] ?? []
         let line = detail.isEmpty ? stage : "\(stage): \(detail)"
-        lines.append(String(line.prefix(220)))
+        lines.append(String(line.prefix(180)))
         if lines.count > 30 {
-            lines.removeFirst(lines.count - 30)
+            lines.removeFirst(lines.count - 48)
         }
         debugTraces[tab.id] = lines
     }
 
     private func traceSuffix(for tab: Tab) -> String {
-        let lines = Array((debugTraces[tab.id] ?? []).suffix(10))
+        let lines = Array((debugTraces[tab.id] ?? []).suffix(16))
         if lines.isEmpty {
             return "诊断：无任何 Gecko 事件"
         }
