@@ -7,11 +7,21 @@
 
 import Foundation
 
-struct GeckoHandlerError: Error {
-    let value: Any?
+public struct GeckoHandlerError: Error, LocalizedError {
+    public let value: Any?
     
-    init(_ value: Any?) {
+    public init(_ value: Any?) {
         self.value = value
+    }
+    
+    public var errorDescription: String? {
+        if let text = value as? String, !text.isEmpty {
+            return text
+        }
+        if let value {
+            return String(describing: value)
+        }
+        return nil
     }
 }
 

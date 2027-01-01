@@ -521,6 +521,7 @@ extension TabSessionHandler: ProgressDelegate {
         }
         
         sessionManager.trackingProtection.clearBlockedTrackers(for: session)
+        tabManager.translation.pageDidStart(for: tab)
         
         if sessionManager.needsSettingsUpdate(
             to: session,

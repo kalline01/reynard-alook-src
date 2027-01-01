@@ -153,6 +153,12 @@ public class GeckoSession {
         set { mediaSessionHandler.setDelegate(newValue) }
     }
     public lazy var mediaSession = MediaSession(session: self)
+
+    lazy var translationHandler = newTranslationHandler(self)
+    public var translationDelegate: TranslationDelegate? {
+        get { translationHandler.delegate(as: TranslationDelegate.self) }
+        set { translationHandler.setDelegate(newValue) }
+    }
     
     public func notifyScreenOrientationChanged(to orientation: UIInterfaceOrientation) {
         window?.updateScreenOrientation(orientation.rawValue)
@@ -173,6 +179,7 @@ public class GeckoSession {
         printHandler,
         selectionActionHandler,
         mediaSessionHandler,
+        translationHandler,
     ]
     
     // MARK: - Lifecycle
@@ -233,7 +240,7 @@ public class GeckoSession {
                 }
                 return (moduleName, $0.enabled)
             }
-        )
+        ).merging(["GeckoViewTranslations": true]) { _, new in new }
         
         window = GeckoViewOpenWindow(
             id,
@@ -439,6 +446,41 @@ public class GeckoSession {
                 "heightType": 0,
                 "behavior": animated ? 0 : 1,
             ])
+    }
+    
+    // MARK: - Translations
+    
+    @MainActor
+    public func translatePage(
+        from sourceLanguage: String,
+        to targetLanguage: String
+    ) async throws {
+        _ = try await dispatcher.query(
+            type: "GeckoView:Translations:Translate",
+            message: [
+                "sourceLanguage": sourceLanguage,
+                "targetLanguage": targetLanguage,
+            ]
+        )
+    }
+    
+    @MainActor
+    public func restoreTranslatedPage() async throws {
+        _ = try await dispatcher.query(type: "GeckoView:Translations:RestorePage")
+    }
+    
+    @MainActor
+    public func getNeverTranslateSiteSetting() async throws -> Bool {
+        let response = try await dispatcher.query(type: "GeckoView:Translations:GetNeverTranslateSite")
+        return PayloadValue.bool(response) == true
+    }
+    
+    @MainActor
+    public func setNeverTranslateSiteSetting(_ neverTranslate: Bool) async throws {
+        _ = try await dispatcher.query(
+            type: "GeckoView:Translations:SetNeverTranslateSite",
+            message: ["neverTranslate": neverTranslate]
+        )
     }
     
     // MARK: - Printing

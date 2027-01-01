@@ -41604,19 +41604,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate this page in place or open it in Baidu Translate"
+            "value": "Translate this page in place, or translate it in a new tab"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "原地翻译当前页面，或用百度翻译打开"
+            "value": "原地翻译当前页面，或在新标签页中翻译"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "原地翻譯目前頁面，或用百度翻譯開啟"
+            "value": "原地翻譯目前頁面，或在新分頁中翻譯"
           }
         }
       }
@@ -41670,19 +41670,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open in Baidu Translate"
+            "value": "Translate in New Tab"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用百度翻译打开"
+            "value": "在新标签页翻译"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "用百度翻譯開啟"
+            "value": "在新分頁中翻譯"
           }
         }
       }
@@ -41714,19 +41714,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Used for in-place translation and Baidu Translate webpage translation"
+            "value": "Used for the built-in full-page translator"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用于内置原地翻译和百度翻译网页翻译"
+            "value": "用于内置整页翻译"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "用於內建原地翻譯和百度翻譯網頁翻譯"
+            "value": "用於內建整頁翻譯"
           }
         }
       }

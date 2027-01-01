@@ -17,6 +17,14 @@ enum RuntimePreferences {
         }
         isApplied = true
         
+        // Firefox full-page translations engine (toolkit/components/translations).
+        // GeckoView ports set this in geckoview-prefs.js; the iOS port keeps
+        // browser/translations disabled in greprefs.js, so enable it here.
+        GeckoRuntime.setDefaultPrefs([
+            "browser.translations.enable": true,
+            "browser.translations.automaticallyPopup": false
+        ])
+        
         // On sites with heavy graphics, the GPU process would crash
         // multiple times during user interactions on the iPad Air 2.
         // I originally thought this is due to OOM, but it turns out
