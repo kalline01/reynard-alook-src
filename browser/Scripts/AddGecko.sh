@@ -31,6 +31,15 @@ done
 # copy the rest of the files, excluding the ones we already copied and the test files
 rsync -pvtrlL --delete --exclude "XUL" --exclude "*.dylib" --exclude "Test*" --exclude "test_*" --exclude "*_unittest" "${GECKO_DIST_BIN}/" "${GECKOVIEW_FW_FRAMEWORKS}"
 
+# Enable GeckoView's built-in Firefox translations engine before Gecko starts.
+# greprefs.js ships browser.translations.enable=false on iOS; setting it from
+# Swift after startup is too late for already-created documents and races with
+# the Translations window actor registration.
+MOBILE_PREFS="${GECKOVIEW_FW_FRAMEWORKS}/defaults/pref/mobile.js"
+if [ -f "${MOBILE_PREFS}" ] && ! grep -q 'browser.translations.enable' "${MOBILE_PREFS}"; then
+	printf '\npref("browser.translations.enable", true);\npref("browser.translations.automaticallyPopup", false);\n' >> "${MOBILE_PREFS}"
+fi
+
 # default theme missing error fix
 mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/default-theme"
 cp -RfL "${DEFAULT_THEME_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/default-theme/"

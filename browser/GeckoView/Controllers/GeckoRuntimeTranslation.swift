@@ -36,7 +36,7 @@ public enum GeckoRuntimeTranslation {
         }
     }
     
-    public static func downloadSize(from sourceLanguage: String, to targetLanguage: String) async -> Int64 {
+    public static func downloadSize(from sourceLanguage: String, to targetLanguage: String) async -> Int64? {
         do {
             let response = try await GeckoEventDispatcherWrapper.runtimeInstance.query(
                 type: "GeckoView:Translations:GetTranslateDownloadSize",
@@ -51,9 +51,9 @@ public enum GeckoRuntimeTranslation {
             if let payload = response as? [String: Any?] {
                 return PayloadValue.int64(payload["bytes"] ?? nil) ?? 0
             }
-            return 0
+            return nil
         } catch {
-            return 0
+            return nil
         }
     }
 }

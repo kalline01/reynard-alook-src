@@ -334,17 +334,24 @@ final class TranslationController: NSObject, TranslationDelegate {
                     from: sourceTag,
                     to: targetTag
                 )
-                guard bytes > 0, let self else {
+                guard let self else {
                     return
                 }
-                let megabytes = Double(bytes) / (1024.0 * 1024.0)
-                let sizeText = megabytes >= 10
-                    ? String(format: "%.0f MB", megabytes)
-                    : String(format: "%.1f MB", megabytes)
-                self.presentAlert(
-                    title: "正在准备翻译",
-                    message: "首次翻译需要下载约 \(sizeText) 的语言模型，下载完成后页面会自动翻译。"
-                )
+                if let bytes, bytes > 0 {
+                    let megabytes = Double(bytes) / (1024.0 * 1024.0)
+                    let sizeText = megabytes >= 10
+                        ? String(format: "%.0f MB", megabytes)
+                        : String(format: "%.1f MB", megabytes)
+                    self.presentAlert(
+                        title: "正在准备翻译",
+                        message: "首次翻译需要下载约 \(sizeText) 的语言模型，下载完成后页面会自动翻译。"
+                    )
+                } else if bytes == nil {
+                    self.presentAlert(
+                        title: "正在准备翻译",
+                        message: "首次使用需要下载翻译语言模型，下载完成后页面会自动翻译。"
+                    )
+                }
             }
         }
 
