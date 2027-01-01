@@ -439,40 +439,13 @@ extension BrowserViewController {
               !host.isEmpty else {
             return
         }
-        Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
-            let pageText = await WebPageTextExtractor.extract(from: url)
-            let trimmed = pageText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
-                self.presentTranslateFailureAlert(
-                    message: "读取页面内容失败，请刷新页面后重试"
-                )
-                return
-            }
-            var components = URLComponents(string: "https://fanyi.baidu.com/m/trans")
-            components?.queryItems = [
-                URLQueryItem(name: "from", value: "auto"),
-                URLQueryItem(name: "to", value: Self.baiduLanguageCode(for: languageCode)),
-                URLQueryItem(name: "query", value: trimmed),
-            ]
-            guard let translateURL = components?.url else {
-                return
-            }
-            let newTab = self.tabManager.createTab(selecting: true, target: .afterSelected)
-            self.tabManager.browse(to: translateURL.absoluteString, in: newTab)
-        }
-    }
-
-    private func presentTranslateFailureAlert(message: String) {
-        let alert = UIAlertController(
-            title: "翻译失败",
-            message: message,
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "好", style: .default))
-        present(alert, animated: true)
+        // Baidu removed its transpage webpage translator and its plain-text
+        // result page collapses every paragraph into one line. Open the
+        // original page in a new tab and run the in-place translator there so
+        // the page keeps its original CSS, buttons, links and layout.
+        let newTab = tabManager.createTab(selecting: true, target: .afterSelected)
+        tabManager.translation.startTranslation(for: newTab, target: languageCode)
+        tabManager.browse(to: url.absoluteString, in: newTab)
     }
     
     private static func baiduLanguageCode(for code: String) -> String {

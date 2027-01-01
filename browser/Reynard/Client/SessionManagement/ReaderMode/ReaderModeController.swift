@@ -286,8 +286,15 @@ final class ReaderModeController: AddonMessageDelegate, AddonPortDelegate {
     }
     
     func addonPortDidConnect(_ port: AddonPort) {
-        guard port.sender.extensionID == Self.extensionID,
-              port.sender.isTopLevel else {
+        guard port.sender.extensionID == Self.extensionID else {
+            return
+        }
+        guard port.name == Self.contentPortName || port.name == Self.activePortName else {
+            // Ports such as reynardTranslate belong to other controllers that share
+            // the readerview extension; leave their delegate untouched.
+            return
+        }
+        guard port.sender.isTopLevel else {
             port.disconnect()
             return
         }
@@ -308,7 +315,7 @@ final class ReaderModeController: AddonMessageDelegate, AddonPortDelegate {
             activePorts[sessionID] = port
             port.postMessage(["action": "checkReaderState"])
         default:
-            port.disconnect()
+            return
         }
     }
     

@@ -117,9 +117,14 @@ final class TranslationController: NSObject, AddonMessageDelegate, AddonPortDele
     // MARK: - AddonPortDelegate
 
     func addonPortDidConnect(_ port: AddonPort) {
-        guard port.name == Self.nativeAppName,
-              port.sender.extensionID == Self.extensionID,
-              let session = port.sender.session else {
+        guard port.sender.extensionID == Self.extensionID else {
+            return
+        }
+        guard port.name == Self.nativeAppName else {
+            // Reader-view ports share the same extension; another controller owns them.
+            return
+        }
+        guard let session = port.sender.session else {
             port.disconnect()
             return
         }
