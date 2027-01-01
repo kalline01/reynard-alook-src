@@ -87,7 +87,7 @@ final class JITController {
         // the dedicated "inference" content process. Without the ptrace JIT
         // attach that process cannot instantiate wasm and every translation
         // request hangs/fails.
-        return normalized == "tab" || normalized == "inference"
+        return normalized == "tab" || normalized == "inference" || normalized == "translations"
     }
     
     private func filePath(atPath path: String, withLength length: Int) -> String? {
