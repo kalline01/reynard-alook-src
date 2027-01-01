@@ -40,6 +40,17 @@ if [ -f "${MOBILE_PREFS}" ] && ! grep -q 'browser.translations.enable' "${MOBILE
 	printf '\npref("browser.translations.enable", true);\npref("browser.translations.automaticallyPopup", false);\n' >> "${MOBILE_PREFS}"
 fi
 
+# greprefs.js is loaded as the compiled all.js defaults and still carries
+# browser.translations.enable=false; rewrite it in place as well so whichever
+# pref file wins the load order the translations feature starts enabled.
+GREPREFS="${GECKOVIEW_FW_FRAMEWORKS}/greprefs.js"
+if [ -f "${GREPREFS}" ]; then
+	perl -pi -e 's/pref\("browser\.translations\.enable",\s*false\);?/pref("browser.translations.enable", true);/g' "${GREPREFS}"
+	if ! grep -q 'pref("browser.translations.enable", true);' "${GREPREFS}"; then
+		printf '\npref("browser.translations.enable", true);\npref("browser.translations.automaticallyPopup", false);\n' >> "${GREPREFS}"
+	fi
+fi
+
 # default theme missing error fix
 mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/default-theme"
 cp -RfL "${DEFAULT_THEME_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/default-theme/"
