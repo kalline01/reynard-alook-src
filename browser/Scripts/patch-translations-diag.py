@@ -130,26 +130,16 @@ function __dbg(browser, stage, detail = "") {
     if (!browser) {
       return;
     }
-    const g = browser.ownerGlobal || browser.documentGlobal;
+    const g = browser.documentGlobal;
     if (!g) {
       return;
     }
-    const payload = { stage, detail: String(detail) };
-    if (g.dispatchEvent) {
-      g.dispatchEvent(
-        new g.CustomEvent("TranslationsParent:Debug", {
-          bubbles: true,
-          detail: payload,
-        })
-      );
-    } else if (g.defaultView) {
-      g.defaultView.dispatchEvent(
-        new g.defaultView.CustomEvent("TranslationsParent:Debug", {
-          bubbles: true,
-          detail: payload,
-        })
-      );
-    }
+    browser.dispatchEvent(
+      new g.CustomEvent("TranslationsParent:Debug", {
+        bubbles: true,
+        detail: { stage, detail: String(detail) },
+      })
+    );
   } catch (e) {}
 }
 """
@@ -346,18 +336,26 @@ reps = [
           )
         );
       try {
-        const retryWindow = browser.ownerGlobal;
+        __dbg(
+          browser,
+          "parent:scheduleRetries",
+          "hasWindow=" + !!_window + " hasTimeout=" + !!_window?.setTimeout
+        );
+        const retryWindow = _window;
         const retryBrowser = browser;
         if (retryWindow?.setTimeout) {
           for (const delay of [800, 2500, 6000, 12000]) {
             retryWindow.setTimeout(() => {
               try {
+                __dbg(retryBrowser, "parent:retryFired", "delay=" + delay);
                 const __retryActor =
                   retryBrowser.browsingContext?.currentWindowGlobal?.getActor(
                     "Translations"
                   );
                 if (__retryActor?.retryLanguageDetection) {
                   __retryActor.retryLanguageDetection("timer-" + delay);
+                } else {
+                  __dbg(retryBrowser, "parent:retryNoActor", "delay=" + delay);
                 }
               } catch (e) {}
             }, delay);
