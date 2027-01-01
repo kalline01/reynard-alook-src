@@ -32,6 +32,8 @@ public protocol TranslationDelegate: AnyObject {
     func onOfferTranslate(session: GeckoSession)
     @MainActor
     func onTranslationStateChange(session: GeckoSession, state: GeckoTranslationState?)
+    @MainActor
+    func onTranslationDebug(session: GeckoSession, stage: String, detail: String)
 }
 
 public extension TranslationDelegate {
@@ -39,11 +41,14 @@ public extension TranslationDelegate {
     func onOfferTranslate(session: GeckoSession) {}
     @MainActor
     func onTranslationStateChange(session: GeckoSession, state: GeckoTranslationState?) {}
+    @MainActor
+    func onTranslationDebug(session: GeckoSession, stage: String, detail: String) {}
 }
 
 enum TranslationEvents: String, CaseIterable {
     case offer = "GeckoView:Translations:Offer"
     case stateChange = "GeckoView:Translations:StateChange"
+    case debug = "GeckoView:Translations:Debug"
 }
 
 private func translationDictionary(_ value: Any?) -> [String: Any]? {
@@ -105,6 +110,10 @@ func newTranslationHandler(_ session: GeckoSession) -> GeckoSessionHandler {
                 session: session,
                 state: parseTranslationState(data)
             )
+        case .debug:
+            let stage = PayloadValue.string(message?["stage"]) ?? "?"
+            let detail = PayloadValue.string(message?["detail"]) ?? ""
+            delegate.onTranslationDebug(session: session, stage: stage, detail: detail)
         case .none:
             throw GeckoHandlerError("unknown translation event \(type)")
         }

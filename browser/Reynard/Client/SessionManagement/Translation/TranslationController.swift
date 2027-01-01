@@ -47,6 +47,7 @@ final class TranslationController: NSObject, TranslationDelegate {
     private var lastPresentedNotice: [UUID: String] = [:]
     private var downloadNoticeShown: Set<String> = []
     private var diagnosticsInFlight: Set<UUID> = []
+    private var debugTraces: [UUID: [String]] = [:]
 
     init(delegate: TranslationControllerDelegate) {
         self.delegate = delegate
@@ -54,6 +55,32 @@ final class TranslationController: NSObject, TranslationDelegate {
     }
 
     // MARK: - Session wiring
+
+    private func appendDebugTrace(for tab: Tab?, stage: String, detail: String) {
+        guard let tab else {
+            return
+        }
+        var lines = debugTraces[tab.id] ?? []
+        let line = detail.isEmpty ? stage : "\(stage): \(detail)"
+        lines.append(String(line.prefix(220)))
+        if lines.count > 30 {
+            lines.removeFirst(lines.count - 30)
+        }
+        debugTraces[tab.id] = lines
+    }
+
+    private func traceSuffix(for tab: Tab) -> String {
+        let lines = Array((debugTraces[tab.id] ?? []).suffix(10))
+        if lines.isEmpty {
+            return "诊断：无任何 Gecko 事件"
+        }
+        return "诊断：\n" + lines.joined(separator: "\n")
+    }
+
+    func onTranslationDebug(session: GeckoSession, stage: String, detail: String) {
+        let tab = delegate?.translationController(self, tabFor: session)
+        appendDebugTrace(for: tab, stage: stage, detail: detail)
+    }
 
     func registerMessageHandlers(for session: GeckoSession) {
         if let existing = session.translationDelegate,
@@ -231,7 +258,7 @@ final class TranslationController: NSObject, TranslationDelegate {
                 self.states[tab.id] = state
                 self.timeoutTasks.removeValue(forKey: tab.id)?.cancel()
                 self.presentError(
-                    "内置翻译引擎未启用：Gecko 返回 IsTranslationEngineSupported=false（browser.translations.enable \(pref)）。这说明当前 iOS Gecko 的 WebAssembly SIMD 检测未通过。",
+                    "内置翻译引擎未启用：IsTranslationEngineSupported=false（browser.translations.enable \(pref)）。\n" + self.traceSuffix(for: tab),
                     for: tab
                 )
                 return
@@ -292,7 +319,7 @@ final class TranslationController: NSObject, TranslationDelegate {
                     "browser.translations.enable"
                 )
                 self.presentError(
-                    "未能识别当前页面的语言（引擎=\(engine)，开关 \(pref)）。",
+                    "未能识别当前页面的语言（引擎=\(engine)，开关 \(pref)）。\n" + self.traceSuffix(for: tab),
                     for: tab
                 )
             }
@@ -488,6 +515,11 @@ final class TranslationController: NSObject, TranslationDelegate {
         guard let tab = delegate?.translationController(self, tabFor: session) else {
             return
         }
+        appendDebugTrace(
+            for: tab,
+            stage: "swift:stateChange",
+            detail: "doc=\(state.detectedLanguages?.docLangTag ?? "nil") supported=\(state.detectedLanguages?.isDocLangTagSupported ?? false) pair=\(state.requestedLanguagePair?.sourceLanguage ?? "nil")->\(state.requestedLanguagePair?.targetLanguage ?? "nil") err=\(state.error ?? "nil") engineReady=\(state.isEngineReady) visible=\(state.hasVisibleChange)"
+        )
         snapshots[key] = SessionSnapshot(state: state, url: tab.url)
 
         guard var current = states[tab.id] else {

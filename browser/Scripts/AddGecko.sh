@@ -61,6 +61,11 @@ if [ -f "${TRANSLATIONS_PARENT}" ]; then
 	perl -pi -e 's/function detectSimdSupport\(\) \{/function detectSimdSupport() { return true;/' "${TRANSLATIONS_PARENT}"
 fi
 
+# On-device diagnostics for the Gecko translations pipeline.
+if [ -f "${SRCROOT}/Scripts/patch-translations-diag.py" ]; then
+	python3 "${SRCROOT}/Scripts/patch-translations-diag.py" "${GECKOVIEW_FW_FRAMEWORKS}"
+fi
+
 # default theme missing error fix
 mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/default-theme"
 cp -RfL "${DEFAULT_THEME_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/default-theme/"
