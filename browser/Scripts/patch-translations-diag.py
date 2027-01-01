@@ -276,7 +276,31 @@ reps = [
     ) {
       return null;
     }""",
-        """  async getLangTags() {
+        """  retryLanguageDetection(reason = "retry") {
+    if (this.#isDestroyed || !this.isTopLevelActor()) {
+      return;
+    }
+    if (this.languageState?.detectedLanguages) {
+      return;
+    }
+    const __b = this.#getBrowserFromContext();
+    __dbg(
+      __b,
+      "parent:retryDetection",
+      "reason=" +
+        reason +
+        " pending=" +
+        !!this.#langTagsPromise +
+        " doc=" +
+        !!this.browsingContext?.currentWindowGlobal
+    );
+    this.#handleTranslationsEnabled().catch(error => {
+      lazy.console.warn("Retry language detection failed.", error);
+      __dbg(__b, "parent:retryDetection:error", String(error));
+    });
+  }
+
+  async getLangTags() {
     const browser = this.#getBrowserFromContext();
     try {
       __dbg(
@@ -297,6 +321,42 @@ reps = [
       TranslationsParent.isFullPageTranslationsRestrictedForPage(browser)
     ) {
       return null;
+    }""",
+    ),
+    (
+        """    if (actor) {
+      actor.languageState.locationChanged();
+      actor
+        .#activateSubFrameTranslationForCurrentDocument()
+        .catch(error =>
+          lazy.console.error(
+            "Failed to activate sub-frame translation for the current document.",
+            error
+          )
+        );
+    }""",
+        """    if (actor) {
+      actor.languageState.locationChanged();
+      actor
+        .#activateSubFrameTranslationForCurrentDocument()
+        .catch(error =>
+          lazy.console.error(
+            "Failed to activate sub-frame translation for the current document.",
+            error
+          )
+        );
+      try {
+        const retryWindow = browser.ownerGlobal;
+        if (retryWindow?.setTimeout) {
+          for (const delay of [800, 2500, 6000, 12000]) {
+            retryWindow.setTimeout(() => {
+              try {
+                actor.retryLanguageDetection("timer-" + delay);
+              } catch (e) {}
+            }, delay);
+          }
+        }
+      } catch (e) {}
     }""",
     ),
     (
