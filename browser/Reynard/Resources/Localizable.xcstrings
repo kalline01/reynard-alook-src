@@ -41730,6 +41730,28 @@
           }
         }
       }
+    },
+    "Translate in Place (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate in Place (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置翻译为 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內建翻譯為 %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

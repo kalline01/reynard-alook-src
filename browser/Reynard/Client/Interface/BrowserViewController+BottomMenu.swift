@@ -357,7 +357,7 @@ extension BrowserViewController {
         } else {
             controller.addAction(
                 UIAlertAction(
-                    title: String(format: NSLocalizedString("Translate with System (%@)", comment: ""), targetName),
+                    title: String(format: NSLocalizedString("Translate in Place (%@)", comment: ""), targetName),
                     style: .default
                 ) { [weak self] _ in
                     self?.tabManager.translation.startTranslation(for: tab, target: targetCode)
@@ -370,7 +370,7 @@ extension BrowserViewController {
                 title: NSLocalizedString("Open in Baidu Translate", comment: ""),
                 style: .default
             ) { [weak self] _ in
-                self?.openTranslationPage(for: url, languageCode: targetCode)
+                self?.openTranslationPage(for: tab, languageCode: targetCode)
             }
         )
         
@@ -432,21 +432,47 @@ extension BrowserViewController {
         present(controller, animated: true)
     }
     
-    private func openTranslationPage(for url: URL, languageCode: String) {
-        var components = URLComponents(string: "https://fanyi.baidu.com/transpage")
-        components?.queryItems = [
-            URLQueryItem(name: "query", value: url.absoluteString),
-            URLQueryItem(name: "source", value: "url"),
-            URLQueryItem(name: "ie", value: "utf8"),
-            URLQueryItem(name: "from", value: "auto"),
-            URLQueryItem(name: "to", value: Self.baiduLanguageCode(for: languageCode)),
-            URLQueryItem(name: "render", value: "1"),
-        ]
-        guard let translateURL = components?.url else {
+    private func openTranslationPage(for tab: Tab, languageCode: String) {
+        guard let urlString = tab.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: urlString),
+              let host = url.host,
+              !host.isEmpty else {
             return
         }
-        let tab = tabManager.createTab(selecting: true, target: .afterSelected)
-        tabManager.browse(to: translateURL.absoluteString, in: tab)
+        Task { @MainActor [weak self] in
+            guard let self else {
+                return
+            }
+            let pageText = await WebPageTextExtractor.extract(from: url)
+            let trimmed = pageText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                self.presentTranslateFailureAlert(
+                    message: "读取页面内容失败，请刷新页面后重试"
+                )
+                return
+            }
+            var components = URLComponents(string: "https://fanyi.baidu.com/m/trans")
+            components?.queryItems = [
+                URLQueryItem(name: "from", value: "auto"),
+                URLQueryItem(name: "to", value: Self.baiduLanguageCode(for: languageCode)),
+                URLQueryItem(name: "query", value: trimmed),
+            ]
+            guard let translateURL = components?.url else {
+                return
+            }
+            let newTab = self.tabManager.createTab(selecting: true, target: .afterSelected)
+            self.tabManager.browse(to: translateURL.absoluteString, in: newTab)
+        }
+    }
+
+    private func presentTranslateFailureAlert(message: String) {
+        let alert = UIAlertController(
+            title: "翻译失败",
+            message: message,
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        present(alert, animated: true)
     }
     
     private static func baiduLanguageCode(for code: String) -> String {
@@ -461,6 +487,10 @@ extension BrowserViewController {
             return "kor"
         case "fr":
             return "fra"
+        case "de":
+            return "de"
+        case "ru":
+            return "ru"
         default:
             return code
         }
