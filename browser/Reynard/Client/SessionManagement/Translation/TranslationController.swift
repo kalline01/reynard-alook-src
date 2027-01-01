@@ -31,6 +31,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         var inFlightToken: UUID?
         var translateStarted = false
         var isAwaitingReload = false
+        var reloadRetried = false
     }
 
     private struct SessionSnapshot {
@@ -100,6 +101,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         state.inFlightURL = nil
         state.inFlightToken = nil
         state.isAwaitingReload = false
+        state.reloadRetried = false
         if let source, !source.isEmpty {
             state.sourceLanguage = source
         }
@@ -209,6 +211,24 @@ final class TranslationController: NSObject, TranslationDelegate {
             guard var state = self.states[tab.id],
                   state.isRequested,
                   !state.translateStarted else {
+                return
+            }
+            if !state.reloadRetried, let url = tab.url, !url.isEmpty {
+                // Self-heal the case where the translations feature was still
+                // disabled when this document's actor was created: enable the
+                // pref now, then reload so Gecko creates a fresh Translations
+                // actor (and detects the page language) for the new document.
+                state.reloadRetried = true
+                state.isRequested = true
+                state.isActive = true
+                self.states[tab.id] = state
+                GeckoRuntime.setDefaultPrefs([
+                    "browser.translations.enable": true,
+                    "browser.translations.automaticallyPopup": false
+                ])
+                self.snapshots.removeValue(forKey: ObjectIdentifier(tab.session))
+                tab.session.reload()
+                self.scheduleLanguageTimeout(for: tab, seconds: 20)
                 return
             }
             state.isRequested = false
