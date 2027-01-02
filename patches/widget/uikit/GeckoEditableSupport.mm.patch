@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..e8873891fc773a1efbbd36f0fdb8644e9aa048c6
 --- /dev/null
 +++ b/widget/uikit/GeckoEditableSupport.mm
-@@ -0,0 +1,4701 @@
+@@ -0,0 +1,4696 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
