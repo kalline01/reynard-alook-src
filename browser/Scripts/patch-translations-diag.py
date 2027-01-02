@@ -375,6 +375,22 @@ reps = [
       return null;
     }""",
     ),
+    (
+        """    const tabBrowser = browser.getTabBrowser();
+    const findBar = tabBrowser.getCachedFindBar();
+    return findBar ? !findBar.hidden : false;
+  }""",
+        """    const tabBrowser = browser.getTabBrowser();
+    if (!tabBrowser || typeof tabBrowser.getCachedFindBar !== "function") {
+      // GeckoView has no tab browser / find bar. Without this guard,
+      // #startDocumentTranslation() throws before the translation port is
+      // created: "can't access property getCachedFindBar, tabBrowser is null".
+      return false;
+    }
+    const findBar = tabBrowser.getCachedFindBar();
+    return findBar ? !findBar.hidden : false;
+  }""",
+    ),
 ]
 
 for old, new in reps:
