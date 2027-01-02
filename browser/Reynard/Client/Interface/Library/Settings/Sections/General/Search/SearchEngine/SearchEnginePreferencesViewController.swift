@@ -16,7 +16,7 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
             case .engines:
                 return SettingsSectionText(
                     headerTitle: NSLocalizedString("Search Engine", comment: ""),
-                    footerTitle: NSLocalizedString("Default search engine is Baidu; use %s as the search term placeholder, e.g. https://example.com/search?q=%s", comment: "")
+                    footerTitle: NSLocalizedString("Default search engine is Baidu; use {query} as the search term placeholder, e.g. https://example.com/search?q={query}", comment: "")
                 )
             }
         }

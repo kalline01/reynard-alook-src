@@ -13274,25 +13274,25 @@
         }
       }
     },
-    "Default search engine is Baidu; use %s as the search term placeholder, e.g. https://example.com/search?q=%s": {
+    "Default search engine is Baidu; use {query} as the search term placeholder, e.g. https://example.com/search?q={query}": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Default search engine is Baidu; use %s as the search term placeholder, e.g. https://example.com/search?q=%s"
+            "value": "Default search engine is Baidu; use {query} as the search term placeholder, e.g. https://example.com/search?q={query}"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认使用百度搜索；自定义模板用 %s 代表搜索词，例如 https://example.com/search?q=%s"
+            "value": "默认使用百度搜索；自定义模板用 {query} 代表搜索词，例如 https://example.com/search?q={query}"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认使用百度搜索；自定义模板用 %s 代表搜索词，例如 https://example.com/search?q=%s"
+            "value": "默认使用百度搜索；自定义模板用 {query} 代表搜索词，例如 https://example.com/search?q={query}"
           }
         }
       }
