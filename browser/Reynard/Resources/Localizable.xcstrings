@@ -5321,6 +5321,29 @@
         }
       }
     },
+    "Album": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相册"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相册"
+          }
+        }
+      }
+    },
     "All Downloads": {
       "localizations": {
         "cs": {
@@ -9412,6 +9435,29 @@
           "stringUnit": {
             "state": "needs_review",
             "value": ""
+          }
+        }
+      }
+    },
+    "Choose QR Code from Photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose QR Code from Photos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从相册选择二维码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从相册选择二维码"
           }
         }
       }
@@ -22853,6 +22899,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "無保護"
+          }
+        }
+      }
+    },
+    "No QR Code Found": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No QR Code Found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未识别到二维码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未识别到二维码"
           }
         }
       }
@@ -38177,6 +38246,29 @@
           "stringUnit": {
             "state": "needs_review",
             "value": ""
+          }
+        }
+      }
+    },
+    "Try another image.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try another image."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换一张图片再试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换一张图片再试。"
           }
         }
       }

@@ -307,6 +307,8 @@ extension TabOverview {
         let closingItems = deferredClosingItems
         deferredClosingItems.removeAll()
         for item in closingItems {
+            item.isClosing = false
+            removeViews(for: item)
             closeTab(for: item)
             hiddenTabIDs.remove(item.tabID)
         }

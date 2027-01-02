@@ -112,10 +112,11 @@ extension TabOverview {
                 target.zOffset = UX.closeLiftedZOffset
             } else if let direction = item.closeSwipeDirection {
                 let current = itemLocation.targetLocation.offset.x
+                let travel = bounds.width * UX.closeTravel * exp(target.logScale)
                 if direction > 0 {
-                    target.offset.x = max(current, bounds.width * UX.closeTravel)
+                    target.offset.x = max(current, travel)
                 } else {
-                    target.offset.x = min(current, -bounds.width * UX.closeTravel)
+                    target.offset.x = min(current, -travel)
                 }
             } else {
                 let current = itemLocation.targetLocation.offset.x

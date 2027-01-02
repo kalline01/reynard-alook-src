@@ -227,7 +227,9 @@ extension BrowserViewController {
                     title: NSLocalizedString("Website Settings", comment: ""),
                     image: UIImage(named: "reynard.gear")
                 ) { [weak self] _ in
-                    self?.presentWebsiteSettings()
+                    self?.performAfterDismissingBottomMenu { [weak self] in
+                        self?.presentWebsiteSettings()
+                    }
                 }
             )
             actions.append(
@@ -235,7 +237,9 @@ extension BrowserViewController {
                     title: NSLocalizedString("Cookie", comment: ""),
                     image: UIImage(systemName: "cookie") ?? UIImage(systemName: "list.bullet.rectangle")
                 ) { [weak self] _ in
-                    self?.presentCookieViewer()
+                    self?.performAfterDismissingBottomMenu { [weak self] in
+                        self?.presentCookieViewer()
+                    }
                 }
             )
         }
@@ -246,7 +250,9 @@ extension BrowserViewController {
                     title: NSLocalizedString("Add to Favorites", comment: ""),
                     image: UIImage(named: "reynard.star")
                 ) { [weak self] _ in
-                    self?.presentBookmarkEditor(addToFavorites: true)
+                    self?.performAfterDismissingBottomMenu { [weak self] in
+                        self?.presentBookmarkEditor(addToFavorites: true)
+                    }
                 }
             )
         }
@@ -256,7 +262,9 @@ extension BrowserViewController {
                 title: NSLocalizedString("Hide Toolbar", comment: ""),
                 image: UIImage(named: "reynard.arrow.up.left.and.arrow.down.right")
             ) { [weak self] _ in
-                self?.toolbarController.collapseUntilReset()
+                self?.performAfterDismissingBottomMenu { [weak self] in
+                    self?.toolbarController.collapseUntilReset()
+                }
             }
         )
         
@@ -276,7 +284,9 @@ extension BrowserViewController {
                     title: item.title,
                     image: addonCoordinator.menuIcon(for: item.addon)
                 ) { [weak self] _ in
-                    self?.addonCoordinator.activateMenuItem(item)
+                    self?.performAfterDismissingBottomMenu { [weak self] in
+                        self?.addonCoordinator.activateMenuItem(item)
+                    }
                 }
             }
         }
@@ -292,6 +302,14 @@ extension BrowserViewController {
         return actions
     }
     
+    private func performAfterDismissingBottomMenu(_ action: @escaping () -> Void) {
+        guard let menu = presentedViewController as? BottomMenuViewController else {
+            action()
+            return
+        }
+        menu.dismiss(animated: true, completion: action)
+    }
+
     func presentCookieViewer() {
         guard let tab = tabManager.selectedTab,
               let urlString = tab.url?.trimmingCharacters(in: .whitespacesAndNewlines),

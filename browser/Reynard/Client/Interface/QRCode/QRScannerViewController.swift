@@ -4,13 +4,16 @@
 //
 
 import AVFoundation
+import CoreImage
 import UIKit
 
 protocol QRScannerViewControllerDelegate: AnyObject {
     func qrScanner(_ controller: QRScannerViewController, didScan code: String)
 }
 
-final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate,
+    UIImagePickerControllerDelegate, UINavigationControllerDelegate
+{
     weak var delegate: QRScannerViewControllerDelegate?
 
     private let session = AVCaptureSession()
@@ -21,8 +24,10 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     private let scanFrameView = UIView()
     private let hintLabel = UILabel()
     private let torchButton = UIButton(type: .system)
+    private let libraryButton = UIButton(type: .system)
     private var videoDevice: AVCaptureDevice?
     private var hasScanned = false
+    private var isPickingImage = false
     private var isConfigured = false
 
     override func viewDidLoad() {
@@ -99,7 +104,28 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         torchButton.addTarget(self, action: #selector(toggleTorch), for: .touchUpInside)
         torchButton.accessibilityLabel = NSLocalizedString("Flashlight", comment: "")
         torchButton.isHidden = true
-        view.addSubview(torchButton)
+
+        libraryButton.translatesAutoresizingMaskIntoConstraints = false
+        libraryButton.setImage(
+            UIImage(
+                systemName: "photo.on.rectangle",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)),
+            for: .normal)
+        libraryButton.setTitle(" " + NSLocalizedString("Album", comment: ""), for: .normal)
+        libraryButton.tintColor = .white
+        libraryButton.setTitleColor(.white, for: .normal)
+        libraryButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        libraryButton.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        libraryButton.layer.cornerRadius = 22
+        libraryButton.addTarget(self, action: #selector(chooseFromLibrary), for: .touchUpInside)
+        libraryButton.accessibilityLabel = NSLocalizedString("Choose QR Code from Photos", comment: "")
+
+        let bottomControls = UIStackView(arrangedSubviews: [libraryButton, torchButton])
+        bottomControls.translatesAutoresizingMaskIntoConstraints = false
+        bottomControls.axis = .horizontal
+        bottomControls.alignment = .center
+        bottomControls.spacing = 16
+        view.addSubview(bottomControls)
 
         NSLayoutConstraint.activate([
             closeButton.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
@@ -114,8 +140,10 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
             hintLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             hintLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
 
-            torchButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            torchButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -26),
+            bottomControls.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            bottomControls.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -26),
+            libraryButton.widthAnchor.constraint(equalToConstant: 112),
+            libraryButton.heightAnchor.constraint(equalToConstant: 44),
             torchButton.widthAnchor.constraint(equalToConstant: 44),
             torchButton.heightAnchor.constraint(equalToConstant: 44),
         ])
@@ -223,6 +251,83 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         present(alert, animated: true)
     }
 
+    @objc private func chooseFromLibrary() {
+        isPickingImage = true
+        let picker = UIImagePickerController()
+        picker.sourceType = .photoLibrary
+        picker.mediaTypes = ["public.image"]
+        picker.delegate = self
+        picker.modalPresentationStyle = .fullScreen
+        present(picker, animated: true)
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true) { [weak self] in
+            self?.isPickingImage = false
+        }
+    }
+
+    func imagePickerController(
+        _ picker: UIImagePickerController,
+        didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+    ) {
+        let image = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage)
+        picker.dismiss(animated: true) { [weak self] in
+            guard let self else { return }
+            self.isPickingImage = false
+            if let image {
+                self.scan(image: image)
+            } else {
+                self.showNoQRCodeFound()
+            }
+        }
+    }
+
+    private func scan(image: UIImage) {
+        guard !hasScanned else {
+            return
+        }
+        guard let ciImage = CIImage(image: image) else {
+            showNoQRCodeFound()
+            return
+        }
+        let detector = CIDetector(
+            ofType: CIDetectorTypeQRCode,
+            context: nil,
+            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
+        )
+        let features = detector?.features(in: ciImage) ?? []
+        for feature in features {
+            if let qrFeature = feature as? CIQRCodeFeature,
+               let value = qrFeature.messageString,
+               !value.isEmpty
+            {
+                finishScan(with: value)
+                return
+            }
+        }
+        showNoQRCodeFound()
+    }
+
+    private func showNoQRCodeFound() {
+        let alert = UIAlertController(
+            title: NSLocalizedString("No QR Code Found", comment: ""),
+            message: NSLocalizedString("Try another image.", comment: ""),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .default))
+        present(alert, animated: true)
+    }
+
+    private func finishScan(with value: String) {
+        guard !hasScanned else {
+            return
+        }
+        hasScanned = true
+        stopSession()
+        delegate?.qrScanner(self, didScan: value)
+    }
+
     @objc private func close() {
         stopSession()
         dismiss(animated: true)
@@ -244,15 +349,13 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection
     ) {
-        guard !hasScanned,
+        guard !hasScanned, !isPickingImage,
               let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
               object.type == .qr,
               let value = object.stringValue,
               !value.isEmpty else {
             return
         }
-        hasScanned = true
-        stopSession()
-        delegate?.qrScanner(self, didScan: value)
+        finishScan(with: value)
     }
 }
