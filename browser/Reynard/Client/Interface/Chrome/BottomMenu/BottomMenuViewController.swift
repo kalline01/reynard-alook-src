@@ -16,6 +16,7 @@ final class BottomMenuViewController: UIViewController, UIScrollViewDelegate {
             case websiteMode
             case downloads
             case toggleBookmark
+            case reload
             case share
             case translate
             case webImages

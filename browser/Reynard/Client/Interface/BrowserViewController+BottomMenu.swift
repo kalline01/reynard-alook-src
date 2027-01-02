@@ -102,6 +102,23 @@ extension BrowserViewController {
         
         items.append(
             BottomMenuViewController.Item(
+                kind: .reload,
+                title: NSLocalizedString("Reload Page", comment: ""),
+                symbolName: "arrow.clockwise",
+                isEnabled: hasPage,
+                handler: { [weak self] in
+                    guard let tab = self?.tabManager.selectedTab,
+                          let urlString = tab.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !urlString.isEmpty else {
+                        return
+                    }
+                    tab.session.reload()
+                }
+            )
+        )
+
+        items.append(
+            BottomMenuViewController.Item(
                 kind: .share,
                 title: NSLocalizedString("Share", comment: ""),
                 symbolName: "square.and.arrow.up",
