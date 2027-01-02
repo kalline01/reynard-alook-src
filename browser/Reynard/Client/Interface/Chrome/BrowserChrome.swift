@@ -563,6 +563,11 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     
     // MARK: - Toolbar Updates
     
+    func updateTabCount(_ count: Int) {
+        topToolbar.updateTabCount(count)
+        bottomToolbar.updateTabCount(count)
+    }
+
     func updateNavigation(canGoBack: Bool, canGoForward: Bool, canShare: Bool) {
         topToolbar.updateNavigation(canGoBack: canGoBack, canGoForward: canGoForward, canShare: canShare)
         bottomToolbar.updateNavigation(canGoBack: canGoBack, canGoForward: canGoForward, canShare: canShare)

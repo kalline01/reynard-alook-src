@@ -66,9 +66,9 @@ final class SearchCompletion {
 extension SearchCompletion.Provider {
     var name: String {
         switch self {
-        case .baidu: return "百度"
-        case .sogou: return "搜狗"
-        case .so360: return "360搜索"
+        case .baidu: return NSLocalizedString("Baidu", comment: "")
+        case .sogou: return NSLocalizedString("Sogou", comment: "")
+        case .so360: return NSLocalizedString("360 Search", comment: "")
         }
     }
 }

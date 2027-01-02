@@ -15,8 +15,8 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
             switch self {
             case .engines:
                 return SettingsSectionText(
-                    headerTitle: "搜索引擎",
-                    footerTitle: "默认使用百度搜索；自定义模板用 %s 代表搜索词，例如 https://example.com/search?q=%s"
+                    headerTitle: NSLocalizedString("Search Engine", comment: ""),
+                    footerTitle: NSLocalizedString("Default search engine is Baidu; use %s as the search term placeholder, e.g. https://example.com/search?q=%s", comment: "")
                 )
             }
         }
@@ -24,7 +24,7 @@ final class SearchEnginePreferencesViewController: SettingsTableViewController, 
     
     init() {
         super.init(style: .insetGrouped)
-        title = "搜索引擎"
+        title = NSLocalizedString("Search Engine", comment: "")
     }
     
     required init?(coder: NSCoder) {

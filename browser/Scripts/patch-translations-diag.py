@@ -118,6 +118,52 @@ patch(
     ],
 )
 
+# 2b) Expose Gecko's own document language detection to the embedder so
+# Swift can request the correct source language instead of assuming English.
+patch(
+    root / "modules/GeckoViewTranslations.sys.mjs",
+    [
+        (
+            """      "GeckoView:Translations:RestorePage",
+""",
+            """      "GeckoView:Translations:RestorePage",
+      "GeckoView:Translations:GetLangTags",
+""",
+        ),
+        (
+            """      case "GeckoView:Translations:RestorePage":
+""",
+            """      case "GeckoView:Translations:GetLangTags": {
+        try {
+          const actor = this.getActor("Translations");
+          Promise.resolve(actor.getLangTags()).then(
+            langTags => {
+              if (!langTags) {
+                aCallback.onSuccess(null);
+                return;
+              }
+              aCallback.onSuccess({
+                docLangTag: langTags.docLangTag || null,
+                userLangTag: langTags.userLangTag || null,
+                isDocLangTagSupported: !!langTags.isDocLangTagSupported,
+                htmlLangAttribute: langTags.htmlLangAttribute || null,
+              });
+            },
+            error =>
+              aCallback.onError(`Could not get language tags: ${error}`)
+          );
+        } catch (error) {
+          aCallback.onError(`Could not get language tags: ${error}`);
+        }
+        break;
+      }
+
+      case "GeckoView:Translations:RestorePage":
+""",
+        ),
+    ],
+)
+
 # 3) TranslationsParent: trace each decision point in the language detection
 # pipeline. A helper is appended to the module and called from key methods.
 parent = root / "actors/TranslationsParent.sys.mjs"
@@ -806,3 +852,90 @@ for old, new in reps:
     doc = doc.replace(old, new, 1)
 doc_path.write_text(doc)
 print("patched translations-document in-place restore OK")
+
+# 5) Cookie inspector: expose first-party cookies for a URL to the embedder.
+# This only adds a query handler; no timers or document mutation.
+patch(
+    root / "modules/GeckoViewStorageController.sys.mjs",
+    [(
+        """    switch (aEvent) {
+      case "GeckoView:ClearData": {""",
+        """    switch (aEvent) {
+      case "GeckoView:GetCookiesForURI": {
+        try {
+          const uri = Services.io.newURI(aData.uri);
+          const host = uri.host.toLowerCase();
+          let baseDomain = host;
+          try {
+            baseDomain = Services.eTLD.getBaseDomain(uri).toLowerCase();
+          } catch (e) {}
+          const isPrivate = !!aData.privateBrowsingId;
+          const rawCookies = isPrivate
+            ? Services.cookies.getCookiesWithOriginAttributes(
+                JSON.stringify({ privateBrowsingId: 1 }),
+                uri.host,
+                /* sorted: */ true
+              )
+            : Services.cookies.cookies;
+          const cookies = [];
+          for (const cookie of rawCookies) {
+            const cookieDomain = String(cookie.host || cookie.domain || "")
+              .replace(/^\\./, "")
+              .toLowerCase();
+            if (
+              !cookieDomain ||
+              !(host === cookieDomain || host.endsWith("." + cookieDomain))
+            ) {
+              continue;
+            }
+            const oaPrivate = (cookie.originAttributes?.privateBrowsingId || 0) != 0;
+            if (oaPrivate !== isPrivate) {
+              continue;
+            }
+            const partition = cookie.originAttributes?.partitionKey;
+            if (partition) {
+              let topLevelSite = "";
+              try {
+                const parsed = typeof partition === "string"
+                  ? JSON.parse(partition)
+                  : partition;
+                topLevelSite = String(parsed.topLevelSite || "");
+              } catch (e) {
+                topLevelSite = String(partition);
+              }
+              if (
+                topLevelSite &&
+                !topLevelSite.toLowerCase().includes(baseDomain) &&
+                !topLevelSite.toLowerCase().includes(host)
+              ) {
+                continue;
+              }
+            }
+            cookies.push({
+              name: cookie.name || "",
+              value: cookie.value || "",
+              domain: cookie.host || cookie.domain || "",
+              path: cookie.path || "/",
+              expires: cookie.isSession ? 0 : Math.round(cookie.expiry / 1000),
+              secure: !!cookie.isSecure,
+              httpOnly: !!cookie.isHttpOnly,
+              session: !!cookie.isSession,
+              sameSite: cookie.sameSite || 0,
+            });
+          }
+          cookies.sort((a, b) =>
+            a.domain.localeCompare(b.domain) ||
+            a.path.localeCompare(b.path) ||
+            a.name.localeCompare(b.name)
+          );
+          aCallback.onSuccess({ cookies });
+        } catch (error) {
+          aCallback.onError(`Could not read cookies: ${error}`);
+        }
+        break;
+      }
+      case "GeckoView:ClearData": {""",
+    )],
+)
+print("patched cookie inspector OK")
+

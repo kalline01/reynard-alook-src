@@ -162,7 +162,7 @@ final class DownloadItemCell: UITableViewCell {
         case .completed:
             representedDownloadID = item.id
             if item.savedToPhotos && !item.fileExists {
-                statusLabel.text = "已保存到相册"
+                statusLabel.text = NSLocalizedString("Saved to Photos", comment: "")
             } else {
                 statusLabel.text = item.fileExists ? (item.totalBytes.map { Self.formattedByteCount($0) } ?? NSLocalizedString("Unknown size", comment: "")) : NSLocalizedString("Deleted", comment: "")
             }

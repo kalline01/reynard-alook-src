@@ -30,6 +30,8 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
             showsBarMenu: !hasDisplayText && hasSelectedURL,
             isErrorPage: selectedTab?.state.loadError != nil
         )
+        browserChrome.addressBar.setShowsHomepage(selectedTab?.showsHomepage == true)
+        browserChrome.updateTabCount(tabManager.activeTabs.count)
         
         browserChrome.addressBar.setLoadingProgress(
             selectedTab?.state.loadingState.progress ?? 0,
@@ -97,6 +99,10 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
         }
         
         tabManager.reloadOrStopSelectedTab()
+    }
+    
+    func addressBarDidRequestQRCodeScan(_ addressBar: AddressBar) {
+        presentQRScanner()
     }
     
     func addressBarDidRequestHardReload(_ addressBar: AddressBar) {

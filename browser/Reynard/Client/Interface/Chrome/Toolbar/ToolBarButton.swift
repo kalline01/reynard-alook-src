@@ -59,6 +59,8 @@ final class ToolbarButton: UIButton {
     }()
     
     private lazy var downloadProgressFillWidthConstraint = downloadProgressFillView.widthAnchor.constraint(equalToConstant: 0)
+    private let tabCountLabel = UILabel()
+    private var tabCountWidthConstraint: NSLayoutConstraint?
     
     let toolbarButtonType: ButtonType
     private(set) var isShowingDownloads = false
@@ -89,6 +91,7 @@ final class ToolbarButton: UIButton {
         configureImage()
         configureTarget(target, action: action)
         configureDownloadViewsIfNeeded()
+        configureTabCountBadgeIfNeeded()
     }
     
     required init?(coder: NSCoder) {
@@ -137,6 +140,42 @@ final class ToolbarButton: UIButton {
         accessibilityLabel = NSLocalizedString("Downloads", comment: "")
     }
     
+    func setTabCount(_ count: Int) {
+        guard toolbarButtonType == .item(.tabOverview) else {
+            return
+        }
+        let displayCount = min(max(count, 0), 999)
+        tabCountLabel.text = displayCount > 99 ? "99+" : "\(displayCount)"
+        tabCountLabel.isHidden = displayCount == 0
+        let digits = tabCountLabel.text?.count ?? 1
+        tabCountWidthConstraint?.constant = max(16, CGFloat(digits) * 7 + 7)
+        accessibilityValue = String(displayCount)
+    }
+
+    private func configureTabCountBadgeIfNeeded() {
+        guard toolbarButtonType == .item(.tabOverview) else {
+            return
+        }
+        tabCountLabel.translatesAutoresizingMaskIntoConstraints = false
+        tabCountLabel.font = .systemFont(ofSize: 10, weight: .bold)
+        tabCountLabel.textColor = .systemBackground
+        tabCountLabel.backgroundColor = .label
+        tabCountLabel.textAlignment = .center
+        tabCountLabel.layer.cornerRadius = 8
+        tabCountLabel.layer.masksToBounds = true
+        tabCountLabel.isHidden = true
+        tabCountLabel.isUserInteractionEnabled = false
+        addSubview(tabCountLabel)
+        let width = tabCountLabel.widthAnchor.constraint(equalToConstant: 16)
+        tabCountWidthConstraint = width
+        NSLayoutConstraint.activate([
+            tabCountLabel.topAnchor.constraint(equalTo: topAnchor, constant: -1),
+            tabCountLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: 1),
+            tabCountLabel.heightAnchor.constraint(equalToConstant: 16),
+            width,
+        ])
+    }
+
     // MARK: - View Setup
     
     private func configureAppearance() {

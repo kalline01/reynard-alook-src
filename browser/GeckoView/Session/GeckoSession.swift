@@ -451,6 +451,20 @@ public class GeckoSession {
     // MARK: - Translations
     
     @MainActor
+    public func detectPageLanguage() async throws -> GeckoTranslationLanguageTags? {
+        let response = try await dispatcher.query(type: "GeckoView:Translations:GetLangTags")
+        guard let payload = response as? [String: Any] else {
+            return nil
+        }
+        return GeckoTranslationLanguageTags(
+            docLangTag: PayloadValue.string(payload["docLangTag"]),
+            userLangTag: PayloadValue.string(payload["userLangTag"]),
+            isDocLangTagSupported: PayloadValue.bool(payload["isDocLangTagSupported"]) ?? false,
+            htmlLangAttribute: PayloadValue.string(payload["htmlLangAttribute"])
+        )
+    }
+    
+    @MainActor
     public func translatePage(
         from sourceLanguage: String,
         to targetLanguage: String

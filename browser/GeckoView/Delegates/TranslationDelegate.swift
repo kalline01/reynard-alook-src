@@ -19,6 +19,25 @@ public struct GeckoTranslationDetectedLanguages {
     public let docLangTag: String?
 }
 
+public struct GeckoTranslationLanguageTags {
+    public let docLangTag: String?
+    public let userLangTag: String?
+    public let isDocLangTagSupported: Bool
+    public let htmlLangAttribute: String?
+
+    public init(
+        docLangTag: String?,
+        userLangTag: String?,
+        isDocLangTagSupported: Bool,
+        htmlLangAttribute: String?
+    ) {
+        self.docLangTag = docLangTag
+        self.userLangTag = userLangTag
+        self.isDocLangTagSupported = isDocLangTagSupported
+        self.htmlLangAttribute = htmlLangAttribute
+    }
+}
+
 public struct GeckoTranslationState {
     public let requestedLanguagePair: GeckoTranslationPair?
     public let error: String?

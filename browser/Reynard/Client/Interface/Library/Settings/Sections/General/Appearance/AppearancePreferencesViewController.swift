@@ -40,7 +40,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         case scrollToHideToolbar
         case swipeAddressBarSideways
         case swipeAddressBarUp
-        case swipeAnywhereBack
         case landscapeTabBar
     }
     
@@ -49,7 +48,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
     private let scrollToHideToolbarSwitch = UISwitch()
     private let swipeAddressBarSidewaysSwitch = UISwitch()
     private let swipeAddressBarUpSwitch = UISwitch()
-    private let swipeAnywhereBackSwitch = UISwitch()
     private let landscapeTabBarSwitch = UISwitch()
     private var displayedAddressBarPosition = Prefs.AppearanceSettings.addressBarPosition
     
@@ -159,12 +157,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
             cell.selectionStyle = .none
             cell.accessoryView = swipeAddressBarUpSwitch
             return cell
-        case .swipeAnywhereBack:
-            let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
-            cell.textLabel?.text = NSLocalizedString("Swipe Right Anywhere to Go Back", comment: "")
-            cell.selectionStyle = .none
-            cell.accessoryView = swipeAnywhereBackSwitch
-            return cell
         case .landscapeTabBar:
             let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
             cell.textLabel?.text = NSLocalizedString("Show Tab Bar in Landscape", comment: "")
@@ -192,7 +184,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         scrollToHideToolbarSwitch.addTarget(self, action: #selector(scrollToHideToolbarSwitchDidChange), for: .valueChanged)
         swipeAddressBarSidewaysSwitch.addTarget(self, action: #selector(swipeAddressBarSidewaysSwitchDidChange), for: .valueChanged)
         swipeAddressBarUpSwitch.addTarget(self, action: #selector(swipeAddressBarUpSwitchDidChange), for: .valueChanged)
-        swipeAnywhereBackSwitch.addTarget(self, action: #selector(swipeAnywhereBackSwitchDidChange), for: .valueChanged)
         landscapeTabBarSwitch.addTarget(self, action: #selector(landscapeTabBarSwitchDidChange), for: .valueChanged)
     }
     
@@ -202,7 +193,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         scrollToHideToolbarSwitch.isOn = Prefs.AppearanceSettings.scrollToHideToolbarEnabled
         swipeAddressBarSidewaysSwitch.isOn = Prefs.AppearanceSettings.swipeAddressBarSidewaysEnabled
         swipeAddressBarUpSwitch.isOn = Prefs.AppearanceSettings.swipeAddressBarUpEnabled
-        swipeAnywhereBackSwitch.isOn = Prefs.AppearanceSettings.swipeAnywhereBackEnabled
         landscapeTabBarSwitch.isOn = Prefs.AppearanceSettings.showsLandscapeTabBar
     }
     
@@ -225,10 +215,6 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
     
     @objc private func swipeAddressBarUpSwitchDidChange() {
         Prefs.AppearanceSettings.swipeAddressBarUpEnabled = swipeAddressBarUpSwitch.isOn
-    }
-    
-    @objc private func swipeAnywhereBackSwitchDidChange() {
-        Prefs.AppearanceSettings.swipeAnywhereBackEnabled = swipeAnywhereBackSwitch.isOn
     }
     
     @objc private func landscapeTabBarSwitchDidChange() {
@@ -279,7 +265,7 @@ final class AppearancePreferencesViewController: SettingsTableViewController {
         case .toolbar:
             return [.customizeToolbar]
         case .gestures:
-            var rows: [Row] = [.pullToRefresh, .swipeAnywhereBack, .scrollToHideToolbar]
+            var rows: [Row] = [.pullToRefresh, .scrollToHideToolbar]
             guard position == .bottom,
                   UIDevice.current.userInterfaceIdiom == .phone else {
                 return rows

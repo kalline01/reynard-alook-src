@@ -255,8 +255,19 @@ final class AddressBarGestures: NSObject {
         trailingButton.translatesAutoresizingMaskIntoConstraints = false
         trailingButton.tintColor = .label
         trailingButton.isUserInteractionEnabled = false
-        trailingButton.setImage(UIImage(named: tab.state.loadingState.isLoading ? "reynard.xmark" : "reynard.arrow.clockwise"), for: .normal)
-        trailingButton.isHidden = !tab.state.loadingState.isLoading && tab.url == nil
+        if tab.showsHomepage {
+            trailingButton.setImage(
+                UIImage(
+                    systemName: "qrcode.viewfinder",
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+                ),
+                for: .normal
+            )
+            trailingButton.isHidden = false
+        } else {
+            trailingButton.setImage(UIImage(named: tab.state.loadingState.isLoading ? "reynard.xmark" : "reynard.arrow.clockwise"), for: .normal)
+            trailingButton.isHidden = !tab.state.loadingState.isLoading && tab.url == nil
+        }
         
         let label = UILabel()
         label.translatesAutoresizingMaskIntoConstraints = false

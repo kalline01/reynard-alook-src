@@ -47,19 +47,17 @@ extension BrowserViewController {
             )
         )
         
-        if !isPrivate {
-            items.append(
-                BottomMenuViewController.Item(
-                    kind: .history,
-                    title: NSLocalizedString("History", comment: ""),
-                    symbolName: "clock.arrow.circlepath",
-                    isEnabled: true,
-                    handler: { [weak self] in
-                        self?.presentLibrary(initialSection: .history, presentsSingleSection: true)
-                    }
-                )
+        items.append(
+            BottomMenuViewController.Item(
+                kind: .history,
+                title: NSLocalizedString("History", comment: ""),
+                symbolName: "clock.arrow.circlepath",
+                isEnabled: !isPrivate,
+                handler: { [weak self] in
+                    self?.presentLibrary(initialSection: .history, presentsSingleSection: true)
+                }
             )
-        }
+        )
         
         items.append(
             BottomMenuViewController.Item(
@@ -232,6 +230,14 @@ extension BrowserViewController {
                     self?.presentWebsiteSettings()
                 }
             )
+            actions.append(
+                UIAction(
+                    title: NSLocalizedString("Cookie", comment: ""),
+                    image: UIImage(systemName: "cookie") ?? UIImage(systemName: "list.bullet.rectangle")
+                ) { [weak self] _ in
+                    self?.presentCookieViewer()
+                }
+            )
         }
         
         if hasPage, !isInFavorites, !isPrivate {
@@ -284,6 +290,19 @@ extension BrowserViewController {
         )
         
         return actions
+    }
+    
+    func presentCookieViewer() {
+        guard let tab = tabManager.selectedTab,
+              let urlString = tab.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: urlString),
+              url.host != nil else {
+            return
+        }
+        let controller = CookieViewerViewController(url: url, isPrivate: tab.isPrivate)
+        let navigation = UINavigationController(rootViewController: controller)
+        navigation.modalPresentationStyle = UIDevice.current.userInterfaceIdiom == .pad ? .formSheet : .pageSheet
+        present(navigation, animated: true)
     }
     
     // MARK: - Actions
@@ -388,7 +407,7 @@ extension BrowserViewController {
                 title: NSLocalizedString("Open in Baidu Translate", comment: ""),
                 style: .default
             ) { [weak self] _ in
-                self?.openTranslationPage(for: tab, languageCode: targetCode)
+                self?.openTranslationTab(for: tab, languageCode: targetCode)
             }
         )
         
@@ -450,41 +469,19 @@ extension BrowserViewController {
         present(controller, animated: true)
     }
     
-    private func openTranslationPage(for tab: Tab, languageCode: String) {
+    private func openTranslationTab(for tab: Tab, languageCode: String) {
         guard let urlString = tab.url?.trimmingCharacters(in: .whitespacesAndNewlines),
               let url = URL(string: urlString),
               let host = url.host,
               !host.isEmpty else {
             return
         }
-        // Baidu removed its transpage webpage translator and its plain-text
-        // result page collapses every paragraph into one line. Open the
-        // original page in a new tab and run the in-place translator there so
-        // the page keeps its original CSS, buttons, links and layout.
+        // Open the same URL in a new tab, then request translation so the
+        // in-place translator runs on the loaded document with its original
+        // CSS, buttons, links and layout intact.
         let newTab = tabManager.createTab(selecting: true, target: .afterSelected)
-        tabManager.translation.startTranslation(for: newTab, target: languageCode)
         tabManager.browse(to: url.absoluteString, in: newTab)
-    }
-    
-    private static func baiduLanguageCode(for code: String) -> String {
-        switch code {
-        case "zh-CN":
-            return "zh"
-        case "zh-TW":
-            return "cht"
-        case "ja":
-            return "jp"
-        case "ko":
-            return "kor"
-        case "fr":
-            return "fra"
-        case "de":
-            return "de"
-        case "ru":
-            return "ru"
-        default:
-            return code
-        }
+        tabManager.translation.startTranslation(for: newTab, target: languageCode)
     }
     
     func presentWebImagesPanel() {

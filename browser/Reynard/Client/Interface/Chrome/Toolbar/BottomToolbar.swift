@@ -208,6 +208,10 @@ final class BottomToolbar: UIView {
         button(for: .addBookmark).isEnabled = canUsePageTools
     }
     
+    func updateTabCount(_ count: Int) {
+        button(for: .tabOverview).setTabCount(count)
+    }
+
     func setPageBookmarked(_ isBookmarked: Bool) {
         button(for: .addBookmark).setImage(
             isBookmarked ? UIImage(named: "reynard.bookmark.fill") : UIImage(named: "reynard.bookmark"),

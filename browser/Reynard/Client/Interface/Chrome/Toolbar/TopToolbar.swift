@@ -309,6 +309,10 @@ final class TopToolbar: UIView {
     
     // MARK: - Updates
     
+    func updateTabCount(_ count: Int) {
+        button(for: .tabOverview).setTabCount(count)
+    }
+
     func updateNavigation(canGoBack: Bool, canGoForward: Bool, canShare: Bool) {
         button(for: .back).isEnabled = canGoBack
         button(for: .forward).isEnabled = canGoForward

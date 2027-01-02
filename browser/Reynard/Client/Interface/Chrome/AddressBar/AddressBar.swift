@@ -10,6 +10,7 @@ import UIKit
 protocol AddressBarDelegate: AnyObject {
     func addressBarDidRequestReloadOrStop(_ addressBar: AddressBar)
     func addressBarDidRequestHardReload(_ addressBar: AddressBar)
+    func addressBarDidRequestQRCodeScan(_ addressBar: AddressBar)
     func addressBarAudioMenuState(_ addressBar: AddressBar) -> AddressBarMenu.AudioState?
     func addressBar(
         _ addressBar: AddressBar, didSelectAudioAction action: AddressBarMenu.AudioAction)
@@ -88,6 +89,7 @@ final class AddressBar: UIView {
         case hidden
         case reload
         case stop
+        case qrCode
     }
 
     private enum SecondaryTrailingButtonState: Equatable {
@@ -124,6 +126,7 @@ final class AddressBar: UIView {
     private var autocompleteState: AutocompleteState = .none
     private var autocompleteDeletedText: String?
     private var trailingButtonState: TrailingButtonState = .hidden
+    private var showsHomepage = false
     private var audioButtonState: SecondaryTrailingButtonState = .hidden
 
     private var currentText: String?
@@ -387,6 +390,14 @@ final class AddressBar: UIView {
         let gestures = AddressBarGestures(addressBar: self, delegate: gestureDelegate)
         self.gestures = gestures
         gestures.configure()
+    }
+
+    func setShowsHomepage(_ showsHomepage: Bool) {
+        guard self.showsHomepage != showsHomepage else {
+            return
+        }
+        self.showsHomepage = showsHomepage
+        applyState()
     }
 
     func setText(
@@ -898,6 +909,7 @@ final class AddressBar: UIView {
 
     private func resolveTrailingButtonState(for content: ContentState) -> TrailingButtonState {
         guard editingState == .inactive else { return .hidden }
+        if showsHomepage { return .qrCode }
         if case .loading = loadingState { return .stop }
         if case .page = content { return .reload }
         return .hidden
@@ -1034,9 +1046,22 @@ final class AddressBar: UIView {
         guard visible else {
             return
         }
-        trailingButton.setImage(
-            UIImage(named: state == .stop ? "reynard.xmark" : "reynard.arrow.clockwise"),
-            for: .normal)
+        switch state {
+        case .qrCode:
+            trailingButton.setImage(
+                UIImage(
+                    systemName: "qrcode.viewfinder",
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+                ),
+                for: .normal
+            )
+        case .stop:
+            trailingButton.setImage(UIImage(named: "reynard.xmark"), for: .normal)
+        case .reload:
+            trailingButton.setImage(UIImage(named: "reynard.arrow.clockwise"), for: .normal)
+        case .hidden:
+            break
+        }
     }
 
     private func applySecondaryTrailingButtonState(_ state: SecondaryTrailingButtonState) {
@@ -1296,6 +1321,10 @@ final class AddressBar: UIView {
 
     @objc
     private func handleTrailingButtonTap() {
+        if trailingButtonState == .qrCode {
+            delegate?.addressBarDidRequestQRCodeScan(self)
+            return
+        }
         delegate?.addressBarDidRequestReloadOrStop(self)
     }
 
@@ -1524,7 +1553,7 @@ extension AddressBar: UIContextMenuInteractionDelegate {
         }
 
         let trailingButtonLocation = trailingButton.convert(location, from: interaction.view)
-        if trailingButtonState == .reload,
+        if trailingButtonState != .hidden,
             trailingButton.point(inside: trailingButtonLocation, with: nil)
         {
             return nil

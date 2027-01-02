@@ -17,15 +17,15 @@ enum SearchEngine: String, CaseIterable {
     var displayName: String {
         switch self {
         case .baidu:
-            return "百度"
+            return NSLocalizedString("Baidu", comment: "")
         case .sogou:
-            return "搜狗"
+            return NSLocalizedString("Sogou", comment: "")
         case .so360:
-            return "360搜索"
+            return NSLocalizedString("360 Search", comment: "")
         case .toutiao:
-            return "头条搜索"
+            return NSLocalizedString("Toutiao Search", comment: "")
         case .custom:
-            return "自定义"
+            return NSLocalizedString("Custom", comment: "")
         }
     }
     
