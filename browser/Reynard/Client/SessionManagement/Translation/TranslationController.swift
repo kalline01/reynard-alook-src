@@ -33,6 +33,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         var isAwaitingReload = false
         var reloadRetried = false
         var awaitingTranslateConfirmation = false
+        var suppressStateChanges = false
     }
 
     private struct SessionSnapshot {
@@ -132,6 +133,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         state.isAwaitingReload = false
         state.reloadRetried = false
         state.awaitingTranslateConfirmation = false
+        state.suppressStateChanges = false
         if let source, !source.isEmpty {
             state.sourceLanguage = source
         }
@@ -177,8 +179,10 @@ final class TranslationController: NSObject, TranslationDelegate {
 
     private func forceTranslateIfLanguageMissing(for tab: Tab) {
         guard var state = states[tab.id],
-              state.isRequested,
-              !state.translateStarted else {
+              (state.isRequested || state.isActive),
+              !state.translateStarted,
+              !state.awaitingTranslateConfirmation,
+              state.inFlightToken == nil else {
             return
         }
         let targetTag = Self.engineTargetTag(state.targetLanguage)
@@ -253,6 +257,21 @@ final class TranslationController: NSObject, TranslationDelegate {
         }
     }
 
+    func pageDidFinish(for tab: Tab) {
+        guard let state = states[tab.id],
+              state.isActive,
+              !state.isRequested,
+              !state.translateStarted,
+              !state.awaitingTranslateConfirmation else {
+            return
+        }
+        // Same-tab link navigations: Gecko's actor often ran its only
+        // language detection on the initial document, so no StateChange is
+        // emitted for the new page. Trigger the official Translate command
+        // when loading stops, just like a user tap does.
+        forceTranslateIfLanguageMissing(for: tab)
+    }
+
     func restoreOriginal(for tab: Tab) {
         if var state = states[tab.id] {
             state.isActive = false
@@ -263,6 +282,10 @@ final class TranslationController: NSObject, TranslationDelegate {
             state.inFlightURL = nil
             state.inFlightToken = nil
             state.awaitingTranslateConfirmation = false
+            // Drop late StateChange events emitted by Gecko while the DOM was
+            // being restored; otherwise a stale requestedLanguagePair event
+            // flips isActive back to true and auto-retranslates the page.
+            state.suppressStateChanges = true
             states[tab.id] = state
         }
         timeoutTasks.removeValue(forKey: tab.id)?.cancel()
@@ -604,6 +627,9 @@ final class TranslationController: NSObject, TranslationDelegate {
         snapshots[key] = SessionSnapshot(state: state, url: tab.url)
 
         guard var current = states[tab.id] else {
+            return
+        }
+        if current.suppressStateChanges {
             return
         }
         let requestedByUser = current.isRequested

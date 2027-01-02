@@ -553,6 +553,9 @@ extension TabSessionHandler: ProgressDelegate {
         
         tab.state.loadingState = .idle
         tabManager.notifyUpdate(for: tab, reason: .loading)
+        if success {
+            tabManager.translation.pageDidFinish(for: tab)
+        }
     }
     
     func onProgressChange(session: GeckoSession, progress: Int) {
