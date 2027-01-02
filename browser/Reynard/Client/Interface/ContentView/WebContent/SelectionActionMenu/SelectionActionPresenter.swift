@@ -30,7 +30,11 @@ final class SelectionActionPresenter: SelectionActionPresenting {
     }
     
     func show(_ request: SelectionActionRequest, for session: GeckoSession) {
-        guard request.editable == false,
+        // Non-editable page selections now use UIKit's native text interaction
+        // and system edit menu. Presenting this custom menu host would take
+        // first-responder status away from ChildView and deactivate the native
+        // selection grabbers/loupe.
+        guard request.editable == true,
               !request.selection.isEmpty,
               let targetView = session.engineView,
               let selectionRect = localRect(for: request.clientRect, in: targetView) else {

@@ -230,7 +230,7 @@ index 8598e3dc3509..2b02ebbcd365 100644
 +  NS_ENSURE_TRUE(widget, NS_ERROR_NOT_AVAILABLE);
 +
 +  aReply.mEditable = mRootElement->IsEditable();
-+  aReply.mSelectable = aReply.mEditable;
++  aReply.mSelectable = true;
 +  if (nsTextControlFrame* control =
 +          GetFocusedTextControlFrameForRoot(mRootElement)) {
 +    aReply.mEditable = !control->ControlElement()->IsDisabledOrReadOnly();

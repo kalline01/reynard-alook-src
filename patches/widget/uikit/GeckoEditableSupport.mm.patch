@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..e8873891fc773a1efbbd36f0fdb8644e9aa048c6
 --- /dev/null
 +++ b/widget/uikit/GeckoEditableSupport.mm
-@@ -0,0 +1,4675 @@
+@@ -0,0 +1,4701 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -2040,7 +2040,9 @@ index 0000000000000000000000000000000000000000..e8873891fc773a1efbbd36f0fdb8644e
 +  BOOL dragging = mEditable.mTextDragSession || mEditable.mDropSession;
 +  BOOL shouldActivate = !dragging && [self isTextSelectable];
 +  if (shouldActivate) {
-+    shouldActivate = [self isFirstResponder] && self.selectedTextRange;
++    UITextRange* range = self.selectedTextRange;
++    shouldActivate = [self isFirstResponder] && range &&
++                     ([self isEditable] || !range.empty);
 +  }
 +
 +  const NativeTextInputReply* state = nullptr;
@@ -2274,8 +2276,27 @@ index 0000000000000000000000000000000000000000..e8873891fc773a1efbbd36f0fdb8644e
 +  request.mQuery = NativeTextInputQuery::HitTest;
 +  request.mPoint = [self geckoPointForViewPoint:aPoint];
 +  NativeTextInputReply reply;
-+  if (!handler->QueryNativeTextInput(request, reply) ||
-+      !reply.mHitSelectableContent) {
++  const BOOL hitSelectable =
++      handler->QueryNativeTextInput(request, reply) && reply.mHitSelectableContent;
++  if (!hitSelectable) {
++    // Handle drags can start on the knob below the text line, where a strict
++    // hit test finds no text frame. Accept touches anywhere on the current
++    // selection handles so UIKit's native range adjustment (and loupe) runs.
++    UITextRange* range = self.selectedTextRange;
++    if (range && !range.empty) {
++      const CGRect startCaret = [self caretRectForPosition:range.start];
++      const CGRect endCaret = [self caretRectForPosition:range.end];
++      if ((!CGRectIsNull(startCaret) &&
++           CGRectContainsPoint(CGRectInset(startCaret, -26.0, -56.0),
++                               aPoint)) ||
++          (!CGRectIsNull(endCaret) &&
++           CGRectContainsPoint(CGRectInset(endCaret, -26.0, -56.0),
++                               aPoint))) {
++        [self setSelectionHandlesVisible:YES];
++        [mEditable.mTextInteractionAssistantDelegate attachToInteractions];
++        return YES;
++      }
++    }
 +    return NO;
 +  }
 +
@@ -4302,7 +4323,7 @@ index 0000000000000000000000000000000000000000..e8873891fc773a1efbbd36f0fdb8644e
 +    return YES;
 +  }
 +
-+  if (![self isTextSelectable] || ![self hasSelection]) {
++  if (![self isEditable] || ![self hasSelection]) {
 +    return NO;
 +  }
 +

@@ -79,12 +79,14 @@ enum RuntimePreferences {
             "apz.fling_stopped_threshold": 0.01
         ])
         
-        // iOS text-selection loupe. GeckoView ships this only for Android;
-        // enabling it makes AccessibleCaret emit ShowMagnifier/HideMagnifier
-        // with the current drag point so the app can draw a native-style
-        // magnifier above the finger.
+        // Page text selection is handled by UIKit's native UITextInteraction
+        // (the same path WKWebView/Alook uses for native grabbers and loupe).
+        // Disable Gecko AccessibleCaret so its compiled-in grabbers do not
+        // consume touches or overlap UIKit's handles.
         GeckoRuntime.setDefaultPrefs([
-            "layout.accessiblecaret.magnifier.enabled": true
+            "layout.accessiblecaret.enabled": false,
+            "layout.accessiblecaret.enabled_on_touch": false,
+            "layout.accessiblecaret.magnifier.enabled": false
         ])
         
         // Startup / network / animation overhead reductions

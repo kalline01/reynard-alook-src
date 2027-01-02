@@ -18,7 +18,7 @@ index 8ed761d1c39d..30bbda41e822 100644
    }
  
 +  bool IsTextSelectable() const {
-+    return mIMEState.IsEditable() || mHasEditableHost || mReadOnly;
++    return true;
 +  }
 +
    NativeKeyBindingsType GetNativeKeyBindingsType() const {
