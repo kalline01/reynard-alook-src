@@ -391,6 +391,86 @@ reps = [
     return findBar ? !findBar.hidden : false;
   }""",
     ),
+    (
+        """  /**
+   * Restore the page to the original language by doing a hard reload.
+   */
+  restorePage() {
+    if (!this.languageState) {
+      lazy.console.error(
+        "Restore page requested but actor not fully initialized"
+      );
+      return;
+    }
+    TranslationsParent.telemetry().onRestorePage();
+
+    const browser = this.#getBrowserFromContext();
+    if (!browser) {
+      return;
+    }
+
+    const tabState = StatePerTab.getOrCreate(browser);
+    tabState.skipAutoTranslate = true;
+    tabState.needsReloadBeforeTranslation = false;
+    tabState.detectedLanguages = this.languageState.detectedLanguages;
+    tabState.url = browser.currentURI?.spec;
+    this.languageState.hasVisibleChange = false;
+    this.languageState.requestedLanguagePair = null;
+    this.#removeSubFrameTranslationProgressListener();
+
+    browser.reload();
+  }""",
+        """  /**
+   * Restore the page to the original language by restoring the translated DOM
+   * in place, without reloading the document.
+   */
+  restorePage() {
+    if (!this.languageState) {
+      lazy.console.error(
+        "Restore page requested but actor not fully initialized"
+      );
+      return;
+    }
+    TranslationsParent.telemetry().onRestorePage();
+
+    const browser = this.#getBrowserFromContext();
+    if (!browser) {
+      return;
+    }
+
+    const tabState = StatePerTab.getOrCreate(browser);
+    tabState.skipAutoTranslate = true;
+    tabState.needsReloadBeforeTranslation = false;
+    tabState.detectedLanguages = this.languageState.detectedLanguages;
+    tabState.url = browser.currentURI?.spec;
+
+    try {
+      this.sendAsyncMessage("Translations:RestorePage", {});
+    } catch (error) {
+      lazy.console.error("Failed to restore top-level translations.", error);
+    }
+    try {
+      this.#forEachSubFrameActor(actor => {
+        try {
+          actor.sendAsyncMessage("Translations:RestorePage", {});
+          if (actor.languageState) {
+            actor.languageState.hasVisibleChange = false;
+            actor.languageState.requestedLanguagePair = null;
+          }
+        } catch (error) {
+          lazy.console.error("Failed to restore sub-frame translations.", error);
+        }
+      });
+    } catch (error) {
+      lazy.console.error("Failed to enumerate sub-frame translations.", error);
+    }
+
+    this.#removeSubFrameTranslationProgressListener();
+    this.languageState.hasVisibleChange = false;
+    this.languageState.requestedLanguagePair = null;
+    this.languageState.dispatch({ reason: "restorePage" });
+  }""",
+    ),
 ]
 
 for old, new in reps:
@@ -400,3 +480,329 @@ for old, new in reps:
 
 parent.write_text(text)
 print("patched translations diagnostics OK")
+
+
+# 4) Restore original page in place, without reloading the document. The stock
+# restorePage() calls browser.reload(), which destroys editable state and breaks
+# the translated/not-translated menu state. Keep snapshots of the original DOM
+# before translations mutate it, and reverse them in TranslationsDocument.
+patch(
+    root / "actors/TranslationsChild.sys.mjs",
+    [(
+        """      case "Translations:EngineTerminated": {
+        this.#translatedDoc?.handleEngineTerminated();
+        return undefined;
+      }""",
+        """      case "Translations:EngineTerminated": {
+        this.#translatedDoc?.handleEngineTerminated();
+        return undefined;
+      }
+      case "Translations:RestorePage": {
+        const translatedDoc = this.#translatedDoc;
+        this.#translatedDoc = null;
+        translatedDoc?.restoreOriginal();
+        return undefined;
+      }""",
+    )],
+)
+
+doc_path = (
+    root
+    / "chrome/toolkit/content/global/translations/translations-document.sys.mjs"
+)
+doc = doc_path.read_text()
+
+helpers = """
+function __captureDomSnapshot(node) {
+  if (node.nodeType === 3) {
+    return { type: "text", node, data: node.data };
+  }
+  if (node.nodeType === 1) {
+    return {
+      type: "element",
+      node,
+      attrs: Array.from(node.attributes, attr => [attr.name, attr.value]),
+      children: Array.from(node.childNodes, __captureDomSnapshot),
+    };
+  }
+  return { type: "node", node };
+}
+
+function __restoreDomSnapshot(snapshot) {
+  try {
+    const node = snapshot.node;
+    if (!node || Cu.isDeadWrapper(node)) {
+      return;
+    }
+    if (snapshot.type === "text") {
+      node.data = snapshot.data;
+      return;
+    }
+    if (snapshot.type !== "element") {
+      return;
+    }
+    for (const attr of Array.from(node.attributes)) {
+      if (
+        attr.name === "data-moz-translations-id" ||
+        !snapshot.attrs.some(([name]) => name === attr.name)
+      ) {
+        node.removeAttribute(attr.name);
+      }
+    }
+    for (const [name, value] of snapshot.attrs) {
+      if (name === "data-moz-translations-id") {
+        continue;
+      }
+      if (node.getAttribute(name) !== value) {
+        node.setAttribute(name, value);
+      }
+    }
+    if (node.hasAttribute("data-moz-translations-id")) {
+      node.removeAttribute("data-moz-translations-id");
+    }
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+    for (const child of snapshot.children) {
+      __restoreDomSnapshot(child);
+      if (child.node && !Cu.isDeadWrapper(child.node)) {
+        node.appendChild(child.node);
+      }
+    }
+  } catch (error) {}
+}
+
+"""
+
+marker = "export class TranslationsDocument {"
+if "function __captureDomSnapshot(" not in doc:
+    if marker not in doc:
+        raise SystemExit("TranslationsDocument class marker not found")
+    doc = doc.replace(marker, helpers + marker, 1)
+
+reps = [
+    (
+        """  #sourceDocument;
+
+  /**
+   * A callback that will report that the first visible change has been made to the page.""",
+        """  #sourceDocument;
+
+  #restoreElementSnapshots = [];
+  #restoreTextSnapshots = [];
+  #restoreAttributeSnapshots = new Map();
+  #restoreSeenNodes = new WeakSet();
+  #isRestored = false;
+
+  /**
+   * A callback that will report that the first visible change has been made to the page.""",
+    ),
+    (
+        """  #registerElementForAttributeTranslationUpdate(
+    element,
+    translation,
+    attribute,
+    translationId
+  ) {
+    // Add the nodes to be populated with the next translation update.""",
+        """  #registerElementForAttributeTranslationUpdate(
+    element,
+    translation,
+    attribute,
+    translationId
+  ) {
+    if (this.#isRestored) {
+      return;
+    }
+    // Add the nodes to be populated with the next translation update.""",
+    ),
+    (
+        """  #registerElementForContentTranslationUpdate(
+    element,
+    targetNode,
+    translatedContent,
+    translationId
+  ) {
+    // Add the nodes to be populated with the next translation update.""",
+        """  #registerElementForContentTranslationUpdate(
+    element,
+    targetNode,
+    translatedContent,
+    translationId
+  ) {
+    if (this.#isRestored) {
+      return;
+    }
+    // Add the nodes to be populated with the next translation update.""",
+    ),
+    (
+        """  #updateElementsWithAttributeTranslations = () => {
+    this.#hasPendingUpdateAttributesCallback = false;
+
+    let staleRequestCount = 0;""",
+        """  #updateElementsWithAttributeTranslations = () => {
+    this.#hasPendingUpdateAttributesCallback = false;
+    if (this.#isRestored) {
+      return;
+    }
+
+    let staleRequestCount = 0;""",
+    ),
+    (
+        """        } else {
+          updatedAttributeCount++;
+          element.setAttribute(attribute, translation);
+        }""",
+        """        } else {
+          updatedAttributeCount++;
+          this.#captureAttributeSnapshot(element, attribute);
+          element.setAttribute(attribute, translation);
+        }""",
+    ),
+    (
+        """  #updateNodesWithContentTranslations = () => {
+    this.#hasPendingUpdateContentCallback = false;
+
+    let staleRequestCount = 0;""",
+        """  #updateNodesWithContentTranslations = () => {
+    this.#hasPendingUpdateContentCallback = false;
+    if (this.#isRestored) {
+      return;
+    }
+
+    let staleRequestCount = 0;""",
+    ),
+    (
+        """          const targetElement = asElement(targetNode);
+          if (targetElement) {
+            elementCount++;
+
+            const translationsDocument = this.#domParser.parseFromSafeString(""",
+        """          const targetElement = asElement(targetNode);
+          if (targetElement) {
+            elementCount++;
+            this.#captureElementSnapshot(targetElement);
+
+            const translationsDocument = this.#domParser.parseFromSafeString(""",
+    ),
+    (
+        """          } else {
+            textNodeCount++;
+
+            targetNode.textContent = translatedContent;""",
+        """          } else {
+            textNodeCount++;
+            this.#captureTextSnapshot(targetNode);
+
+            targetNode.textContent = translatedContent;""",
+    ),
+    (
+        """  /**
+   * Remove any dangling event handlers.
+   */
+  destroy() {""",
+        """  #markSnapshotSeen(snapshot) {
+    if (!snapshot?.node) {
+      return;
+    }
+    this.#restoreSeenNodes.add(snapshot.node);
+    if (snapshot.children) {
+      for (const child of snapshot.children) {
+        this.#markSnapshotSeen(child);
+      }
+    }
+  }
+
+  #captureElementSnapshot(element) {
+    if (this.#isRestored || this.#restoreSeenNodes.has(element)) {
+      return;
+    }
+    const snapshot = __captureDomSnapshot(element);
+    this.#restoreElementSnapshots.push(snapshot);
+    this.#markSnapshotSeen(snapshot);
+  }
+
+  #captureTextSnapshot(node) {
+    if (this.#isRestored || this.#restoreSeenNodes.has(node)) {
+      return;
+    }
+    this.#restoreSeenNodes.add(node);
+    this.#restoreTextSnapshots.push({ node, data: node.data });
+  }
+
+  #captureAttributeSnapshot(element, attribute) {
+    if (this.#isRestored) {
+      return;
+    }
+    let attrs = this.#restoreAttributeSnapshots.get(element);
+    if (!attrs) {
+      attrs = new Map();
+      this.#restoreAttributeSnapshots.set(element, attrs);
+    }
+    if (!attrs.has(attribute)) {
+      attrs.set(attribute, element.getAttribute(attribute));
+    }
+  }
+
+  restoreOriginal() {
+    if (this.#isRestored) {
+      return;
+    }
+    this.#isRestored = true;
+    try {
+      this.destroy();
+    } catch (error) {}
+
+    this.#elementsThatNeedContentUpdates.clear();
+    this.#elementsThatNeedAttributeUpdates.clear();
+    this.#nodesWithMutatedContent.clear();
+    this.#elementsWithMutatedAttributes.clear();
+    this.#pendingContentTranslations.clear();
+    this.#pendingAttributeTranslations.clear();
+    this.#queuedIntersectionPrunableContentElements.clear();
+    this.#queuedIntersectionExemptContentElements.clear();
+    this.#queuedIntersectionPrunableAttributeElements.clear();
+    this.#queuedIntersectionExemptAttributeElements.clear();
+
+    for (let i = this.#restoreElementSnapshots.length - 1; i >= 0; i--) {
+      __restoreDomSnapshot(this.#restoreElementSnapshots[i]);
+    }
+    for (const { node, data } of this.#restoreTextSnapshots) {
+      try {
+        if (!Cu.isDeadWrapper(node)) {
+          node.data = data;
+        }
+      } catch (error) {}
+    }
+    for (const [element, attrs] of this.#restoreAttributeSnapshots) {
+      try {
+        if (Cu.isDeadWrapper(element)) {
+          continue;
+        }
+        for (const [name, value] of attrs) {
+          if (value === null) {
+            element.removeAttribute(name);
+          } else if (element.getAttribute(name) !== value) {
+            element.setAttribute(name, value);
+          }
+        }
+      } catch (error) {}
+    }
+    this.#restoreElementSnapshots.length = 0;
+    this.#restoreTextSnapshots.length = 0;
+    this.#restoreAttributeSnapshots.clear();
+  }
+
+  /**
+   * Remove any dangling event handlers.
+   */
+  destroy() {""",
+    ),
+]
+
+for old, new in reps:
+    if old not in doc:
+        raise SystemExit(f"pattern not found in translations-document.sys.mjs: {old[:120]!r}")
+    doc = doc.replace(old, new, 1)
+doc_path.write_text(doc)
+print("patched translations-document in-place restore OK")

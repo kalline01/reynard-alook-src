@@ -635,7 +635,8 @@ final class TranslationController: NSObject, TranslationDelegate {
             current.isActive = true
             states[tab.id] = current
             timeoutTasks.removeValue(forKey: tab.id)?.cancel()
-        } else if state.hasVisibleChange {
+        } else if state.hasVisibleChange,
+                  current.isRequested || current.translateStarted || current.isActive {
             current.isActive = true
             states[tab.id] = current
         }
