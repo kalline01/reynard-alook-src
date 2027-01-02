@@ -24,6 +24,7 @@ final class OverlayContentView: UIView {
     
     private(set) var presentation: PresentationState = .hidden
     private var pageControllers: [Page: UIViewController] = [:]
+    private var presentationGeneration = 0
     private var disappearedPages: Set<Page> = []
     
     private let homepageView = UIView()
@@ -86,22 +87,26 @@ final class OverlayContentView: UIView {
             return
         }
         
+        presentationGeneration += 1
+        let generation = presentationGeneration
         let previousPresentation = self.presentation
         self.presentation = presentation
         applyPresentation(
             previousPresentation: previousPresentation,
             animated: animated,
+            generation: generation,
             completion: completion
         )
     }
     
     private func applyPresentation() {
-        applyPresentation(previousPresentation: nil, animated: false, completion: nil)
+        applyPresentation(previousPresentation: nil, animated: false, generation: nil, completion: nil)
     }
     
     private func applyPresentation(
         previousPresentation: PresentationState?,
         animated: Bool,
+        generation: Int?,
         completion: (() -> Void)?
     ) {
         layer.removeAllAnimations()
@@ -115,10 +120,15 @@ final class OverlayContentView: UIView {
             return
         }
         
+        let isCurrent: () -> Bool = { [weak self] in
+            guard let self, let generation else { return true }
+            return self.presentationGeneration == generation
+        }
+        
         switch presentation {
         case .hidden:
             let finish = { [weak self] in
-                guard let self else { return }
+                guard let self, isCurrent() else { return }
                 self.isHidden = true
                 self.setAppearance(false, for: self.visiblePage(from: previousPresentation))
                 completion?()
@@ -150,6 +160,7 @@ final class OverlayContentView: UIView {
             
             alpha = 0
             UIView.animate(withDuration: UX.presentationAnimationDuration, animations: animations) { _ in
+                guard isCurrent() else { return }
                 completion?()
             }
         }

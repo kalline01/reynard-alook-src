@@ -56,6 +56,14 @@ final class CookieViewerViewController: UIViewController, UITableViewDataSource,
         let controller = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
         controller.addAction(
             UIAlertAction(
+                title: NSLocalizedString("Copy Cookie Text", comment: ""),
+                style: .default
+            ) { [weak self] _ in
+                self?.copyCookieText()
+            }
+        )
+        controller.addAction(
+            UIAlertAction(
                 title: NSLocalizedString("Copy Cookie Header", comment: ""),
                 style: .default
             ) { [weak self] _ in
@@ -144,6 +152,11 @@ final class CookieViewerViewController: UIViewController, UITableViewDataSource,
 
     @objc private func close() {
         dismiss(animated: true)
+    }
+
+    private func copyCookieText() {
+        let value = cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "\n")
+        copyToPasteboard(value, emptyMessage: NSLocalizedString("No cookies to copy", comment: ""))
     }
 
     private func copyCookieHeader() {

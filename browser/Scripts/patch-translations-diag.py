@@ -939,3 +939,19 @@ patch(
 )
 print("patched cookie inspector OK")
 
+# 6) GeckoViewStartup does not listen for the new cookie query event unless it
+# is listed in the GeckoViewStorageController event list. Without this entry
+# the runtime query never reaches GeckoViewStorageController.onEvent and the
+# embedder receives an empty result.
+patch(
+    root / "moz-src/mobile/shared/components/geckoview/GeckoViewStartup.sys.mjs",
+    [(
+        """          ged: [
+            "GeckoView:ClearData",""",
+        """          ged: [
+            "GeckoView:ClearData",
+            "GeckoView:GetCookiesForURI",""",
+    )],
+)
+print("registered cookie inspector event OK")
+

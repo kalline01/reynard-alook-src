@@ -122,6 +122,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     }()
     
     private let overlayContentView = ChromeOverlayContentView()
+    private var overlayPresentationGeneration = 0
     private let actionBar = ActionBar()
     private lazy var pageZoomDismissView: UIControl = {
         let view = UIControl()
@@ -178,6 +179,9 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
             return hitView
         }
         let hitView = super.hitTest(point, with: event)
+        if hitView === overlayDismissView, overlayContentView.isHidden {
+            return nil
+        }
         return hitView === self ? nil : hitView
     }
     
@@ -463,9 +467,13 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         animated: Bool,
         completion: (() -> Void)? = nil
     ) {
-        setOverlayDismissViewVisible(presentation != .hidden)
+        overlayPresentationGeneration += 1
+        let generation = overlayPresentationGeneration
+        let visible = presentation != .hidden
+        setOverlayDismissViewVisible(visible)
         overlayContentView.setPresentation(presentation, animated: animated) { [weak self] in
-            self?.setOverlayDismissViewVisible(presentation != .hidden)
+            guard let self, self.overlayPresentationGeneration == generation else { return }
+            self.setOverlayDismissViewVisible(visible)
             completion?()
         }
     }
@@ -997,6 +1005,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     
     private func setOverlayDismissViewVisible(_ visible: Bool) {
         overlayDismissView.isHidden = !visible
+        overlayDismissView.isUserInteractionEnabled = visible
     }
     
     @objc private func overlayDismissViewTapped() {

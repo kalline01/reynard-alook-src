@@ -11226,6 +11226,29 @@
         }
       }
     },
+    "Copy Cookie Text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Plain Text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制纯文本（每行一条）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製純文字（每行一條）"
+          }
+        }
+      }
+    },
     "Copy Image": {
       "localizations": {
         "cs": {
