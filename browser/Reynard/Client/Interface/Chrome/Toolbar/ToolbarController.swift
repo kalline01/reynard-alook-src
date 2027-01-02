@@ -731,19 +731,18 @@ final class ToolbarController: NSObject, UIGestureRecognizerDelegate {
     }
     
     private func handleScrollToTopRequest() -> Bool {
-        guard usesMinimizer else {
-            guard animator.state == .minimized else {
-                return true
+        // Tapping the status bar should always scroll the page to the top, just
+        // like Safari/Alook. Previously compact top-toolbar and iPad modes
+        // swallowed the first tap to expand the toolbar and only scrolled on a
+        // second tap.
+        if usesMinimizer {
+            if isMinimized {
+                transition(toMinimized: false, animated: true)
             }
+        } else if animator.state == .minimized {
             handleToolbarExpansionRequest()
-            return false
         }
-        
-        guard isMinimized else {
-            return true
-        }
-        transition(toMinimized: false, animated: true)
-        return !toolbarMinimizerUsesTopLayout
+        return true
     }
     
     private func expandAtTopIfNeeded() {

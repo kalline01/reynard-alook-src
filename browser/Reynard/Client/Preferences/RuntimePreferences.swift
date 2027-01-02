@@ -63,15 +63,20 @@ enum RuntimePreferences {
             ])
         }
         
-        // Scrolling feel: use MSD smooth scrolling physics and the Chrome-style
-        // fling curve so the page coasts like WebKit's scroll view.
+        // Scrolling feel. On iOS, touch flings are driven by Gecko's
+        // DesktopFlingPhysics: velocity *= (1 - friction)^ms, so a friction of
+        // 0.002 is the same 0.998 per-millisecond deceleration rate as
+        // UIScrollView. The stock 0.5 parent-px/ms minimum fling velocity drops
+        // gentle flicks without any inertia; lower it so short swipes coast.
+        // MSD smooth scrolling only affects programmatic smooth scrolls such as
+        // tapping the status bar to return to the top.
         GeckoRuntime.setDefaultPrefs([
             "general.smoothScroll.msdPhysics.enabled": true,
-            "general.smoothScroll.msdPhysics.slowdownMinMultiplier": 0.45,
             "general.smoothScroll.msdPhysics.slowdownMinDeltaRatio": 1.3,
-            "apz.android.chrome_fling_physics.enabled": true,
             "apz.overscroll.enabled": true,
-            "apz.fling_stop_velocity_threshold": 0.06
+            "apz.fling_friction": 0.002,
+            "apz.fling_min_velocity_threshold": 0.1,
+            "apz.fling_stopped_threshold": 0.01
         ])
         
         // Startup / network / animation overhead reductions

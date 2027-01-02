@@ -955,3 +955,348 @@ patch(
 )
 print("registered cookie inspector event OK")
 
+# 7) GeckoView:SetDefaultPrefs routed every number through setIntPref, so float
+# prefs passed from Swift (apz.fling_friction, apz.fling_min_velocity_threshold,
+# etc.) were truncated or rejected. Gecko stores float prefs as string prefs
+# (nsIPrefBranch has no setFloatPref; getFloatPref parses the string), so write
+# non-integer numbers with setStringPref(name, String(value)).
+patch(
+    root / "moz-src/mobile/shared/components/geckoview/GeckoViewStartup.sys.mjs",
+    [(
+        """              case "number":
+                prefs.setIntPref(name, value);
+                break;""",
+        """              case "number":
+                if (Number.isInteger(value)) {
+                  prefs.setIntPref(name, value);
+                } else {
+                  prefs.setStringPref(name, String(value));
+                }
+                break;""",
+    )],
+)
+print("patched float default prefs OK")
+
+# 8) Let the GeckoViewContent child actor observe DOMContentLoaded so tap
+# feedback can be installed as soon as the document exists instead of waiting
+# for the window load event.
+patch(
+    root / "chrome/geckoview/content/geckoview.js",
+    [(
+        """              events: {
+                mozcaretstatechanged: { capture: true, mozSystemGroup: true },
+                pageshow: { mozSystemGroup: true },
+              },""",
+        """              events: {
+                DOMContentLoaded: { mozSystemGroup: true },
+                mozcaretstatechanged: { capture: true, mozSystemGroup: true },
+                pageshow: { mozSystemGroup: true },
+              },""",
+    )],
+)
+print("registered DOMContentLoaded for GeckoViewContent child OK")
+
+# 9) Native-style tap highlight. Gecko on iOS has no compositor tap highlight
+# and pages do not get WebKit's automatic link/button dimming, so taps feel
+# like they did nothing until navigation completes. Install a pointer-events:
+# none overlay in the content process that paints the tapped control's box for
+# as long as a finger rests on it (and removes it as soon as the gesture turns
+# into a scroll, or after a long-press timeout). It never prevents default or
+# stops propagation, so clicks and scrolling are untouched.
+patch(
+    root / "actors/GeckoViewContentChild.sys.mjs",
+    [(
+        """  // eslint-disable-next-line complexity
+  handleEvent(aEvent) {""",
+        """  installTapFeedback() {
+    const win = this.contentWindow;
+    if (!win) {
+      return;
+    }
+    let doc;
+    try {
+      doc = win.document;
+    } catch (e) {
+      return;
+    }
+    if (!doc || !doc.documentElement) {
+      return;
+    }
+    const HOST_ID = "__reynard_native_tap_feedback__";
+    if (doc.getElementById(HOST_ID)) {
+      return;
+    }
+
+    const INTERACTIVE_SELECTOR = [
+      "a[href]",
+      "area[href]",
+      "button",
+      "summary",
+      "label",
+      "select",
+      "input[type='button']",
+      "input[type='submit']",
+      "input[type='reset']",
+      "input[type='checkbox']",
+      "input[type='radio']",
+      "input[type='image']",
+      "[role='button']",
+      "[role='link']",
+      "[role='tab']",
+      "[role='menuitem']",
+      "[role='option']",
+      "[onclick]",
+    ].join(",");
+
+    const host = doc.createElement("div");
+    host.id = HOST_ID;
+    host.setAttribute("aria-hidden", "true");
+    const hostProperties = [
+      ["all", "initial"],
+      ["position", "fixed"],
+      ["left", "0"],
+      ["top", "0"],
+      ["width", "100%"],
+      ["height", "100%"],
+      ["margin", "0"],
+      ["padding", "0"],
+      ["border", "0"],
+      ["background", "transparent"],
+      ["opacity", "1"],
+      ["visibility", "visible"],
+      ["pointer-events", "none"],
+      ["z-index", "2147483647"],
+      ["overflow", "hidden"],
+      ["transform", "none"],
+      ["transition", "none"],
+      ["animation", "none"],
+      ["filter", "none"],
+    ];
+    for (const [name, value] of hostProperties) {
+      host.style.setProperty(name, value, "important");
+    }
+
+    let boxRoot = host;
+    try {
+      boxRoot = host.attachShadow({ mode: "closed" });
+    } catch (e) {}
+
+    const boxes = [];
+    for (let i = 0; i < 8; i++) {
+      const box = doc.createElement("div");
+      const boxProperties = [
+        ["position", "fixed"],
+        ["display", "none"],
+        ["box-sizing", "border-box"],
+        ["margin", "0"],
+        ["padding", "0"],
+        ["border", "0"],
+        ["pointer-events", "none"],
+        ["z-index", "2147483647"],
+        ["transform", "none"],
+        ["opacity", "1"],
+        ["transition", "none"],
+        ["animation", "none"],
+        ["filter", "none"],
+        ["box-shadow", "none"],
+        ["outline", "none"],
+      ];
+      for (const [name, value] of boxProperties) {
+        box.style.setProperty(name, value, "important");
+      }
+      boxRoot.appendChild(box);
+      boxes.push(box);
+    }
+
+    const highlightColor = () => {
+      try {
+        if (
+          win.matchMedia &&
+          win.matchMedia("(prefers-color-scheme: dark)").matches
+        ) {
+          return "rgba(255, 255, 255, 0.22)";
+        }
+      } catch (e) {}
+      return "rgba(0, 0, 0, 0.16)";
+    };
+
+    let activePointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let hideTimer = 0;
+
+    const hide = () => {
+      activePointerId = null;
+      if (hideTimer) {
+        win.clearTimeout(hideTimer);
+        hideTimer = 0;
+      }
+      for (const box of boxes) {
+        box.style.setProperty("display", "none", "important");
+      }
+    };
+
+    const findInteractive = target => {
+      let node = target;
+      if (!node) {
+        return null;
+      }
+      if (node.nodeType !== 1) {
+        node = node.parentElement;
+      }
+      if (!node || !node.closest) {
+        return null;
+      }
+      let el = null;
+      try {
+        el = node.closest(INTERACTIVE_SELECTOR);
+      } catch (e) {
+        return null;
+      }
+      if (!el || el === doc.documentElement || el === doc.body) {
+        return null;
+      }
+      if (el.disabled || el.getAttribute("aria-disabled") === "true") {
+        return null;
+      }
+      return el;
+    };
+
+    const collectRects = el => {
+      const rects = [];
+      const add = r => {
+        if (r && r.width >= 2 && r.height >= 2) {
+          rects.push(r);
+        }
+      };
+      let display = "";
+      try {
+        display = win.getComputedStyle(el).display;
+      } catch (e) {}
+      if (display === "inline" || display === "contents") {
+        let list = null;
+        try {
+          list = el.getClientRects();
+        } catch (e) {}
+        if (list) {
+          for (let i = 0; i < list.length; i++) {
+            add(list[i]);
+          }
+        }
+      }
+      if (!rects.length) {
+        let r = null;
+        try {
+          r = el.getBoundingClientRect();
+        } catch (e) {}
+        add(r);
+      }
+      return rects.slice(0, boxes.length);
+    };
+
+    const show = el => {
+      const rects = collectRects(el);
+      if (!rects.length) {
+        return;
+      }
+      let radius = "5px";
+      try {
+        const computedRadius = win.getComputedStyle(el).borderTopLeftRadius;
+        if (computedRadius && computedRadius !== "0px") {
+          radius = computedRadius;
+        }
+      } catch (e) {}
+      const color = highlightColor();
+      for (let i = 0; i < boxes.length; i++) {
+        const style = boxes[i].style;
+        if (i >= rects.length) {
+          style.setProperty("display", "none", "important");
+          continue;
+        }
+        const r = rects[i];
+        style.setProperty("left", r.left + "px", "important");
+        style.setProperty("top", r.top + "px", "important");
+        style.setProperty("width", Math.max(0, r.width) + "px", "important");
+        style.setProperty("height", Math.max(0, r.height) + "px", "important");
+        style.setProperty("border-radius", i === 0 ? radius : "4px", "important");
+        style.setProperty("background-color", color, "important");
+        style.setProperty("display", "block", "important");
+      }
+    };
+
+    const onPointerDown = ev => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) {
+        return;
+      }
+      if (typeof ev.button === "number" && ev.button !== 0) {
+        return;
+      }
+      hide();
+      const el = findInteractive(ev.target);
+      if (!el) {
+        return;
+      }
+      activePointerId = ev.pointerId;
+      startX = ev.clientX;
+      startY = ev.clientY;
+      show(el);
+      hideTimer = win.setTimeout(hide, 500);
+    };
+
+    const onPointerMove = ev => {
+      if (activePointerId === null || ev.pointerId !== activePointerId) {
+        return;
+      }
+      if (
+        Math.abs(ev.clientX - startX) > 8 ||
+        Math.abs(ev.clientY - startY) > 8
+      ) {
+        hide();
+      }
+    };
+
+    const onPointerEnd = ev => {
+      if (ev.pointerId === activePointerId) {
+        hide();
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (doc.hidden) {
+        hide();
+      }
+    };
+
+    const passiveCapture = { capture: true, passive: true };
+    win.addEventListener("pointerdown", onPointerDown, passiveCapture);
+    win.addEventListener("pointermove", onPointerMove, passiveCapture);
+    win.addEventListener("pointerup", onPointerEnd, passiveCapture);
+    win.addEventListener("pointercancel", onPointerEnd, passiveCapture);
+    win.addEventListener("scroll", hide, passiveCapture);
+    win.addEventListener("blur", hide);
+    win.addEventListener("contextmenu", hide, passiveCapture);
+    doc.addEventListener("visibilitychange", onVisibilityChange);
+
+    doc.documentElement.appendChild(host);
+  }
+
+  // eslint-disable-next-line complexity
+  handleEvent(aEvent) {""",
+    ), (
+        """      case "pageshow": {
+        this.receivedPageShow();
+        break;
+      }""",
+        """      case "DOMContentLoaded":
+        this.installTapFeedback();
+        break;
+
+      case "pageshow": {
+        this.receivedPageShow();
+        this.installTapFeedback();
+        break;
+      }""",
+    )],
+)
+print("patched native tap feedback OK")
+

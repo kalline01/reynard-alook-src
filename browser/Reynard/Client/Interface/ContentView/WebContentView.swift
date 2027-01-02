@@ -209,7 +209,7 @@ final class WebContentView: UIView, UIScrollViewDelegate {
     
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         if shouldScrollToTop?() != false {
-            webView.session?.scrollTo(.zero)
+            webView.session?.scrollTo(.zero, animated: true)
         }
         return false
     }
