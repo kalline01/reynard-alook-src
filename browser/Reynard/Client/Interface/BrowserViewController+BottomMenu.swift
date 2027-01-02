@@ -3,6 +3,7 @@
 //  Reynard
 //
 
+import GeckoView
 import UIKit
 
 extension BrowserViewController {
