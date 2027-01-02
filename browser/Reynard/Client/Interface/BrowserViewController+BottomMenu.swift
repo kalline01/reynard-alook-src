@@ -103,7 +103,7 @@ extension BrowserViewController {
         items.append(
             BottomMenuViewController.Item(
                 kind: .reload,
-                title: NSLocalizedString("Reload Page", comment: ""),
+                title: NSLocalizedString("Refresh", comment: ""),
                 symbolName: "arrow.clockwise",
                 isEnabled: hasPage,
                 handler: { [weak self] in
