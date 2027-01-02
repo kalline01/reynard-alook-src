@@ -191,7 +191,7 @@ final class TranslationController: NSObject, TranslationDelegate {
                     self.scheduleForcedTranslation(for: tab)
                 } catch {
                     guard let self, let tab else { return }
-                    if let priorState, self.states[tab.id]?.targetLanguage == targetCode {
+                    if self.states[tab.id]?.targetLanguage == targetCode {
                         self.states[tab.id] = priorState
                     }
                     self.presentError(Self.localized("Failed to switch translation language: %@", Self.describe(error)), for: tab)

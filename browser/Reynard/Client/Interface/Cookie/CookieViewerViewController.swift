@@ -42,22 +42,41 @@ final class CookieViewerViewController: UIViewController, UITableViewDataSource,
     }
 
     private func configureNavigationMenu() {
-        let copyHeader = UIAction(
-            title: NSLocalizedString("Copy Cookie Header", comment: ""),
-            image: UIImage(systemName: "doc.on.doc")
-        ) { [weak self] _ in
-            self?.copyCookieHeader()
-        }
-        let copyJSON = UIAction(
-            title: NSLocalizedString("Copy JSON", comment: ""),
-            image: UIImage(systemName: "curlybraces")
-        ) { [weak self] _ in
-            self?.copyJSON()
-        }
-        let menu = UIMenu(children: [copyHeader, copyJSON])
-        let menuButton = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: menu)
+        let menuButton = UIBarButtonItem(
+            image: UIImage(systemName: "ellipsis.circle"),
+            style: .plain,
+            target: self,
+            action: #selector(showCookieActions(_:))
+        )
         menuButton.accessibilityLabel = NSLocalizedString("More", comment: "")
         navigationItem.leftBarButtonItem = menuButton
+    }
+
+    @objc private func showCookieActions(_ sender: UIBarButtonItem) {
+        let controller = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+        controller.addAction(
+            UIAlertAction(
+                title: NSLocalizedString("Copy Cookie Header", comment: ""),
+                style: .default
+            ) { [weak self] _ in
+                self?.copyCookieHeader()
+            }
+        )
+        controller.addAction(
+            UIAlertAction(
+                title: NSLocalizedString("Copy JSON", comment: ""),
+                style: .default
+            ) { [weak self] _ in
+                self?.copyJSON()
+            }
+        )
+        controller.addAction(
+            UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel)
+        )
+        if let popover = controller.popoverPresentationController {
+            popover.barButtonItem = sender
+        }
+        present(controller, animated: true)
     }
 
     private func configureViews() {
@@ -76,7 +95,6 @@ final class CookieViewerViewController: UIViewController, UITableViewDataSource,
         tableView.translatesAutoresizingMaskIntoConstraints = false
         tableView.dataSource = self
         tableView.delegate = self
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "CookieCell")
         view.addSubview(tableView)
 
         NSLayoutConstraint.activate([
@@ -182,21 +200,20 @@ final class CookieViewerViewController: UIViewController, UITableViewDataSource,
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "CookieCell", for: indexPath)
+        let cell = tableView.dequeueReusableCell(withIdentifier: "CookieCell")
+            ?? UITableViewCell(style: .subtitle, reuseIdentifier: "CookieCell")
         let cookie = cookies[indexPath.row]
-        var config = cell.defaultContentConfiguration()
-        config.text = cookie.name
-        config.textProperties.numberOfLines = 1
-        config.secondaryText = cookie.value
-        config.secondaryTextProperties.numberOfLines = 2
-        config.secondaryTextProperties.color = .secondaryLabel
+        cell.textLabel?.text = cookie.name
+        cell.textLabel?.numberOfLines = 1
+        cell.textLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         var details = [cookie.domain + cookie.path]
         details.append(cookie.session ? NSLocalizedString("Session", comment: "") : expiryText(cookie.expiresMilliseconds))
         if cookie.secure { details.append("Secure") }
         if cookie.httpOnly { details.append("HttpOnly") }
         details.append("SameSite: " + sameSiteText(cookie.sameSite))
-        config.secondaryText = cookie.value + "\n" + details.joined(separator: " · ")
-        cell.contentConfiguration = config
+        cell.detailTextLabel?.text = cookie.value + "\n" + details.joined(separator: " · ")
+        cell.detailTextLabel?.numberOfLines = 0
+        cell.detailTextLabel?.textColor = .secondaryLabel
         cell.selectionStyle = .default
         return cell
     }
