@@ -64,14 +64,6 @@ final class CookieViewerViewController: UIViewController, UITableViewDataSource,
         )
         controller.addAction(
             UIAlertAction(
-                title: NSLocalizedString("Copy Cookie Header", comment: ""),
-                style: .default
-            ) { [weak self] _ in
-                self?.copyCookieHeader()
-            }
-        )
-        controller.addAction(
-            UIAlertAction(
                 title: NSLocalizedString("Copy JSON", comment: ""),
                 style: .default
             ) { [weak self] _ in
@@ -155,11 +147,6 @@ final class CookieViewerViewController: UIViewController, UITableViewDataSource,
     }
 
     private func copyCookieText() {
-        let value = cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "\n")
-        copyToPasteboard(value, emptyMessage: NSLocalizedString("No cookies to copy", comment: ""))
-    }
-
-    private func copyCookieHeader() {
         let value = cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
         copyToPasteboard(value, emptyMessage: NSLocalizedString("No cookies to copy", comment: ""))
     }

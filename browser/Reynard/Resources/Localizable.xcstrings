@@ -11203,48 +11203,25 @@
         }
       }
     },
-    "Copy Cookie Header": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy Cookie Header"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制 Cookie 请求头"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制 Cookie 请求头"
-          }
-        }
-      }
-    },
     "Copy Cookie Text": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy Plain Text"
+            "value": "Copy Cookie Text"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "复制纯文本（每行一条）"
+            "value": "复制 Cookie 文本"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "複製純文字（每行一條）"
+            "value": "複製 Cookie 文字"
           }
         }
       }
