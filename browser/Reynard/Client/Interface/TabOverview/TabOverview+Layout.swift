@@ -110,6 +110,13 @@ extension TabOverview {
                 target.offset.x += bounds.width * UX.closeOvershoot * exp(target.logScale)
             } else if item.dragState == .lifted {
                 target.zOffset = UX.closeLiftedZOffset
+            } else if let direction = item.closeSwipeDirection {
+                let current = itemLocation.targetLocation.offset.x
+                if direction > 0 {
+                    target.offset.x = max(current, bounds.width * UX.closeTravel)
+                } else {
+                    target.offset.x = min(current, -bounds.width * UX.closeTravel)
+                }
             } else {
                 let current = itemLocation.targetLocation.offset.x
                 if effectiveUserInterfaceLayoutDirection == .leftToRight {

@@ -87,6 +87,7 @@ final class TabOverviewItem {
     var closeStartLocation = TabOverviewLocation.zero
     var closeLastLayoutLocation = TabOverviewLocation.zero
     var isCloseSynchronized = false
+    var closeSwipeDirection: CGFloat?
     private(set) var itemView: TabOverviewItemView?
     var dropPreviewItemView: TabOverviewItemView?
     private(set) var borrowedContentView: UIView?

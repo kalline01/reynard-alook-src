@@ -205,7 +205,6 @@ extension TabOverview {
     }
 
     @objc func handleClosePan(_ recognizer: UIPanGestureRecognizer) {
-        let isLeftToRight = effectiveUserInterfaceLayoutDirection == .leftToRight
         let now = CACurrentMediaTime()
         switch recognizer.state {
         case .began:
@@ -225,11 +224,10 @@ extension TabOverview {
             let translation = recognizer.translation(in: self).x
             let range = bounds.width / (thumbnailScale(itemCount: items.count) * 2)
             var distance: CGFloat
-            if !canClose(item), translation < 0 {
-                distance = -TabOverviewMath.rubberBand(-translation, bound: 0, range: range)
+            if canClose(item) {
+                distance = translation
             } else {
-                let allowed = isLeftToRight ? min(translation, 0) : max(translation, 0)
-                distance = TabOverviewMath.rubberBand(translation, bound: allowed, range: range)
+                distance = TabOverviewMath.rubberBand(translation, bound: 0, range: range)
             }
             let current = location.location
             distance *= exp(current.logScale) * (current.zOffset * UX.zScaleFactor + 1)
@@ -244,13 +242,18 @@ extension TabOverview {
             item.isClosing = false
             swipeClosingItem = nil
             let projection = location.location.offset.x - location.targetLocation.offset.x
-            let projectedDistance = isLeftToRight ? -projection : projection
-            let translation = recognizer.translation(in: self).x
-            let distance = isLeftToRight ? -translation : translation
+            let projectedDistance = abs(projection)
+            let distance = abs(recognizer.translation(in: self).x)
             let passesThreshold =
                 projectedDistance > UX.swipeCloseVelocityThreshold
                 || distance > UX.swipeCloseDistanceThreshold
             let closesItem = canClose(item) && recognizer.state == .ended && passesThreshold
+            if closesItem {
+                let swipeOffset = location.location.offset.x - item.closeStartLocation.offset.x
+                item.closeSwipeDirection = abs(swipeOffset) > 0.5 ? (swipeOffset > 0 ? 1 : -1) : nil
+            } else {
+                item.closeSwipeDirection = nil
+            }
             if closesItem, closingLastItemOpensNewTab {
                 closeTab(for: item)
             } else if closesItem {
