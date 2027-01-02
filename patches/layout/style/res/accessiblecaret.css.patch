@@ -16,7 +16,7 @@ diff --git a/layout/style/res/accessiblecaret.css b/layout/style/res/accessiblec
  }
  
  :host(.none) {
-@@ -20,77 +24,89 @@
+@@ -20,77 +24,99 @@
  
  #image,
  #text-overlay {
@@ -55,6 +55,7 @@ diff --git a/layout/style/res/accessiblecaret.css b/layout/style/res/accessiblec
 + * painted and hit-tested by #image below. */
 +#text-overlay {
 +  width: 100%;
++  position: relative;
 +  background: none;
 +  pointer-events: none;
 +}
@@ -154,7 +155,11 @@ diff --git a/layout/style/res/accessiblecaret.css b/layout/style/res/accessiblec
 -      background-image: url("resource://gre-resources/accessiblecaret-tilt-left.svg");
 -    }
 -  }
--
++/* Editing hosts use UIKit's native selection handles. */
++:host(.hidden-for-native-selection) {
++  opacity: 0;
++}
+ 
 -  :host(.right) > & {
 -    background-image: image-set(
 -      url("resource://gre-resources/accessiblecaret-tilt-right@1x.png"),
@@ -166,7 +171,11 @@ diff --git a/layout/style/res/accessiblecaret.css b/layout/style/res/accessiblec
 -      background-image: url("resource://gre-resources/accessiblecaret-tilt-right.svg");
 -    }
 -  }
-+/* Editing hosts use UIKit's native selection handles. */
-+:host(.hidden-for-native-selection) {
-+  display: none !important;
++:host(.hidden-for-native-selection) > #image,
++:host(.hidden-for-native-selection) > #text-overlay {
++  width: 0 !important;
++  height: 0 !important;
++  margin: 0 !important;
++  padding: 0 !important;
++  opacity: 0;
  }

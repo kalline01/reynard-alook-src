@@ -1458,6 +1458,7 @@ reynard_accessiblecaret_css = r"""/* This Source Code Form is subject to the ter
  * painted and hit-tested by #image below. */
 #text-overlay {
   width: 100%;
+  position: relative;
   background: none;
   pointer-events: none;
 }
@@ -1532,7 +1533,16 @@ reynard_accessiblecaret_css = r"""/* This Source Code Form is subject to the ter
 
 /* Editing hosts use UIKit's native selection handles. */
 :host(.hidden-for-native-selection) {
-  display: none !important;
+  opacity: 0;
+}
+
+:host(.hidden-for-native-selection) > #image,
+:host(.hidden-for-native-selection) > #text-overlay {
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  opacity: 0;
 }
 """
 caret_css_path = root / "chrome/toolkit/res/accessiblecaret.css"
