@@ -32,6 +32,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         var translateStarted = false
         var isAwaitingReload = false
         var reloadRetried = false
+        var awaitingTranslateConfirmation = false
     }
 
     private struct SessionSnapshot {
@@ -62,15 +63,15 @@ final class TranslationController: NSObject, TranslationDelegate {
         }
         var lines = debugTraces[tab.id] ?? []
         let line = detail.isEmpty ? stage : "\(stage): \(detail)"
-        lines.append(String(line.prefix(180)))
+        lines.append(String(line.prefix(220)))
         if lines.count > 30 {
-            lines.removeFirst(lines.count - 48)
+            lines.removeFirst(lines.count - 30)
         }
         debugTraces[tab.id] = lines
     }
 
     private func traceSuffix(for tab: Tab) -> String {
-        let lines = Array((debugTraces[tab.id] ?? []).suffix(16))
+        let lines = Array((debugTraces[tab.id] ?? []).suffix(10))
         if lines.isEmpty {
             return "诊断：无任何 Gecko 事件"
         }
@@ -130,6 +131,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         state.inFlightToken = nil
         state.isAwaitingReload = false
         state.reloadRetried = false
+        state.awaitingTranslateConfirmation = false
         if let source, !source.isEmpty {
             state.sourceLanguage = source
         }
@@ -160,6 +162,78 @@ final class TranslationController: NSObject, TranslationDelegate {
             return
         }
         beginTranslationIfPossible(for: tab, timeout: 25)
+        // The Translations actor is often created on the initial document,
+        // before the real page exists, so its first language detection
+        // returns null and Gecko never retries on its own. The official
+        // Translate command re-runs getLangTags() at request time, so use it
+        // directly after the tap instead of waiting for a StateChange that
+        // may never arrive. Source defaults to English when not supplied.
+        Task { @MainActor [weak self, weak tab] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, let self, let tab else { return }
+            self.forceTranslateIfLanguageMissing(for: tab)
+        }
+    }
+
+    private func forceTranslateIfLanguageMissing(for tab: Tab) {
+        guard var state = states[tab.id],
+              state.isRequested,
+              !state.translateStarted else {
+            return
+        }
+        let targetTag = Self.engineTargetTag(state.targetLanguage)
+        let rawSource = (state.sourceLanguage?.isEmpty == false ? state.sourceLanguage! : "en")
+        let sourceTag = Self.engineSourceTag(rawSource)
+        if sourceTag.lowercased() == targetTag.lowercased() {
+            return
+        }
+        let pairKey = "\(sourceTag)->\(targetTag)"
+        let token = UUID()
+        state.inFlightPair = pairKey
+        state.inFlightURL = tab.url ?? ""
+        state.inFlightToken = token
+        state.translateStarted = true
+        state.isRequested = false
+        state.isActive = true
+        state.awaitingTranslateConfirmation = true
+        states[tab.id] = state
+        timeoutTasks.removeValue(forKey: tab.id)?.cancel()
+        scheduleTranslateConfirmationTimeout(for: tab, seconds: 60)
+
+        let session = tab.session
+        Task { @MainActor [weak self] in
+            do {
+                try await session.translatePage(from: sourceTag, to: targetTag)
+                self?.translationRequestFinished(for: tab, token: token)
+            } catch {
+                self?.translationRequestFailed(error, for: tab, token: token)
+            }
+        }
+    }
+
+    private func scheduleTranslateConfirmationTimeout(for tab: Tab, seconds: TimeInterval) {
+        timeoutTasks[tab.id]?.cancel()
+        let nanoseconds = UInt64(max(seconds, 1) * 1_000_000_000)
+        let task = Task { @MainActor [weak self, weak tab] in
+            try? await Task.sleep(nanoseconds: nanoseconds)
+            guard !Task.isCancelled, let self, let tab else { return }
+            guard var state = self.states[tab.id], state.awaitingTranslateConfirmation else {
+                return
+            }
+            state.awaitingTranslateConfirmation = false
+            state.isRequested = false
+            state.isActive = false
+            state.translateStarted = false
+            state.inFlightPair = nil
+            state.inFlightURL = nil
+            state.inFlightToken = nil
+            self.states[tab.id] = state
+            self.presentError(
+                "已发送翻译请求，但 Gecko 未返回语言状态（页面未加载或浏览器进程无响应）。\n" + self.traceSuffix(for: tab),
+                for: tab
+            )
+        }
+        timeoutTasks[tab.id] = task
     }
 
     func pageDidStart(for tab: Tab) {
@@ -172,6 +246,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         state.inFlightURL = nil
         state.inFlightToken = nil
         state.translateStarted = false
+        state.awaitingTranslateConfirmation = false
         states[tab.id] = state
         if state.isRequested {
             scheduleLanguageTimeout(for: tab, seconds: 25)
@@ -187,6 +262,7 @@ final class TranslationController: NSObject, TranslationDelegate {
             state.inFlightPair = nil
             state.inFlightURL = nil
             state.inFlightToken = nil
+            state.awaitingTranslateConfirmation = false
             states[tab.id] = state
         }
         timeoutTasks.removeValue(forKey: tab.id)?.cancel()
@@ -346,6 +422,7 @@ final class TranslationController: NSObject, TranslationDelegate {
             state.inFlightPair = nil
             state.inFlightURL = nil
             state.inFlightToken = nil
+            state.awaitingTranslateConfirmation = false
             states[tab.id] = state
             timeoutTasks.removeValue(forKey: tab.id)?.cancel()
             presentError(Self.friendlyMessage(for: error), for: tab)
@@ -372,6 +449,7 @@ final class TranslationController: NSObject, TranslationDelegate {
             state.translateStarted = true
             state.isRequested = false
             state.isActive = true
+            state.awaitingTranslateConfirmation = false
             states[tab.id] = state
             timeoutTasks.removeValue(forKey: tab.id)?.cancel()
             return true
@@ -478,7 +556,9 @@ final class TranslationController: NSObject, TranslationDelegate {
         state.isRequested = false
         state.isActive = true
         states[tab.id] = state
-        timeoutTasks.removeValue(forKey: tab.id)?.cancel()
+        if !state.awaitingTranslateConfirmation {
+            timeoutTasks.removeValue(forKey: tab.id)?.cancel()
+        }
     }
 
     private func translationRequestFailed(_ error: Error, for tab: Tab, token: UUID) {
@@ -491,6 +571,7 @@ final class TranslationController: NSObject, TranslationDelegate {
         state.inFlightToken = nil
         state.isRequested = false
         state.translateStarted = false
+        state.awaitingTranslateConfirmation = false
         if sameURL {
             state.isActive = false
         }
@@ -535,6 +616,7 @@ final class TranslationController: NSObject, TranslationDelegate {
             current.inFlightPair = nil
             current.inFlightURL = nil
             current.inFlightToken = nil
+            current.awaitingTranslateConfirmation = false
             states[tab.id] = current
             timeoutTasks.removeValue(forKey: tab.id)?.cancel()
             presentError(Self.friendlyMessage(for: error), for: tab)
@@ -547,6 +629,7 @@ final class TranslationController: NSObject, TranslationDelegate {
             current.inFlightPair = nil
             current.inFlightURL = nil
             current.inFlightToken = nil
+            current.awaitingTranslateConfirmation = false
             current.translateStarted = true
             current.isRequested = false
             current.isActive = true

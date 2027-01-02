@@ -266,31 +266,7 @@ reps = [
     ) {
       return null;
     }""",
-        """  retryLanguageDetection(reason = "retry") {
-    if (this.#isDestroyed || !this.isTopLevelActor()) {
-      return;
-    }
-    if (this.languageState?.detectedLanguages) {
-      return;
-    }
-    const __b = this.#getBrowserFromContext();
-    __dbg(
-      __b,
-      "parent:retryDetection",
-      "reason=" +
-        reason +
-        " pending=" +
-        !!this.#langTagsPromise +
-        " doc=" +
-        !!this.browsingContext?.currentWindowGlobal
-    );
-    this.#handleTranslationsEnabled().catch(error => {
-      lazy.console.warn("Retry language detection failed.", error);
-      __dbg(__b, "parent:retryDetection:error", String(error));
-    });
-  }
-
-  async getLangTags() {
+        """  async getLangTags() {
     const browser = this.#getBrowserFromContext();
     try {
       __dbg(
@@ -311,57 +287,6 @@ reps = [
       TranslationsParent.isFullPageTranslationsRestrictedForPage(browser)
     ) {
       return null;
-    }""",
-    ),
-    (
-        """    if (actor) {
-      actor.languageState.locationChanged();
-      actor
-        .#activateSubFrameTranslationForCurrentDocument()
-        .catch(error =>
-          lazy.console.error(
-            "Failed to activate sub-frame translation for the current document.",
-            error
-          )
-        );
-    }""",
-        """    if (actor) {
-      actor.languageState.locationChanged();
-      actor
-        .#activateSubFrameTranslationForCurrentDocument()
-        .catch(error =>
-          lazy.console.error(
-            "Failed to activate sub-frame translation for the current document.",
-            error
-          )
-        );
-      try {
-        __dbg(
-          browser,
-          "parent:scheduleRetries",
-          "hasWindow=" + !!_window + " hasTimeout=" + !!_window?.setTimeout
-        );
-        const retryWindow = _window;
-        const retryBrowser = browser;
-        if (retryWindow?.setTimeout) {
-          for (const delay of [800, 2500, 6000, 12000]) {
-            retryWindow.setTimeout(() => {
-              try {
-                __dbg(retryBrowser, "parent:retryFired", "delay=" + delay);
-                const __retryActor =
-                  retryBrowser.browsingContext?.currentWindowGlobal?.getActor(
-                    "Translations"
-                  );
-                if (__retryActor?.retryLanguageDetection) {
-                  __retryActor.retryLanguageDetection("timer-" + delay);
-                } else {
-                  __dbg(retryBrowser, "parent:retryNoActor", "delay=" + delay);
-                }
-              } catch (e) {}
-            }, delay);
-          }
-        }
-      } catch (e) {}
     }""",
     ),
     (
@@ -388,7 +313,6 @@ reps = [
     let languagePairs = [];
     try {
       languagePairs = await TranslationsParent.getNonPivotLanguagePairs();
-      __dbg(__b, "parent:createLangTags:pairs:done", "count=" + languagePairs.length);
     } catch (error) {
       __dbg(__b, "parent:createLangTags:pairs:error", String(error));
     }
@@ -411,178 +335,6 @@ reps = [
     if (this.#isDestroyed || !metadata) {
       return null;
     }""",
-    ),
-    (
-        """  static getNonPivotLanguagePairs() {
-    if (!TranslationsParent.#languagePairs) {
-      TranslationsParent.#languagePairs =
-        TranslationsParent.#getTranslationModelRecords().then(records => {
-          const languagePairMap = new Map();
-
-          for (const {
-            sourceLanguage,
-            targetLanguage,
-            variant,
-          } of records.values()) {
-            const key = TranslationsParent.nonPivotKey(
-              sourceLanguage,
-              targetLanguage,
-              variant
-            );
-            if (!languagePairMap.has(key)) {
-              languagePairMap.set(key, {
-                sourceLanguage,
-                targetLanguage,
-                variant,
-              });
-            }
-          }
-          return Array.from(languagePairMap.values());
-        });
-      TranslationsParent.#languagePairs.catch(() => {
-        TranslationsParent.#invalidateLanguagePairs();
-      });
-    }
-    return TranslationsParent.#languagePairs;
-  }""",
-        """  static getNonPivotLanguagePairs() {
-    if (!TranslationsParent.#languagePairs) {
-      const recordsPromise = TranslationsParent.#getTranslationModelRecords().then(
-        records => {
-          const languagePairMap = new Map();
-
-          for (const {
-            sourceLanguage,
-            targetLanguage,
-            variant,
-          } of records.values()) {
-            const key = TranslationsParent.nonPivotKey(
-              sourceLanguage,
-              targetLanguage,
-              variant
-            );
-            if (!languagePairMap.has(key)) {
-              languagePairMap.set(key, {
-                sourceLanguage,
-                targetLanguage,
-                variant,
-              });
-            }
-          }
-          return Array.from(languagePairMap.values());
-        }
-      );
-      const fallbackPairs = [
-        { sourceLanguage: "en", targetLanguage: "zh-Hans", variant: null },
-        { sourceLanguage: "zh-Hans", targetLanguage: "en", variant: null },
-        { sourceLanguage: "en", targetLanguage: "zh-Hant", variant: null },
-        { sourceLanguage: "zh-Hant", targetLanguage: "en", variant: null },
-        { sourceLanguage: "en", targetLanguage: "ja", variant: null },
-        { sourceLanguage: "ja", targetLanguage: "en", variant: null },
-        { sourceLanguage: "en", targetLanguage: "ko", variant: null },
-        { sourceLanguage: "ko", targetLanguage: "en", variant: null },
-        { sourceLanguage: "en", targetLanguage: "fr", variant: null },
-        { sourceLanguage: "fr", targetLanguage: "en", variant: null },
-        { sourceLanguage: "en", targetLanguage: "de", variant: null },
-        { sourceLanguage: "de", targetLanguage: "en", variant: null },
-        { sourceLanguage: "en", targetLanguage: "es", variant: null },
-        { sourceLanguage: "es", targetLanguage: "en", variant: null },
-        { sourceLanguage: "en", targetLanguage: "ru", variant: null },
-        { sourceLanguage: "ru", targetLanguage: "en", variant: null },
-      ];
-      const raced = Promise.race([
-        recordsPromise,
-        new Promise(resolve => {
-          lazy.setTimeout(() => resolve(fallbackPairs), 5000);
-        }),
-      ]);
-      TranslationsParent.#languagePairs = raced;
-      recordsPromise.then(
-        records => {
-          if (TranslationsParent.#languagePairs === raced) {
-            TranslationsParent.#languagePairs = Promise.resolve(records);
-          }
-        },
-        () => {
-          if (TranslationsParent.#languagePairs === raced) {
-            TranslationsParent.#invalidateLanguagePairs();
-          }
-        }
-      );
-    }
-    return TranslationsParent.#languagePairs;
-  }""",
-    ),
-    (
-        """  async #requestDocumentLanguageMetadata() {
-    if (
-      !this.isTopLevelActor() ||
-      this.#isDestroyed ||
-      !TranslationsParent.AIFeature.isEnabled
-    ) {
-      return null;
-    }
-
-    let windowGlobal = null;
-    try {
-      windowGlobal = this.browsingContext?.currentWindowGlobal ?? null;
-      if (
-        !windowGlobal ||
-        windowGlobal.isClosed ||
-        !windowGlobal.isCurrentGlobal ||
-        windowGlobal.isInitialDocument
-      ) {
-        return null;
-      }
-    } catch (error) {""",
-        """  async #requestDocumentLanguageMetadata() {
-    if (
-      !this.isTopLevelActor() ||
-      this.#isDestroyed ||
-      !TranslationsParent.AIFeature.isEnabled
-    ) {
-      __dbg(
-        this.#getBrowserFromContext(),
-        "parent:requestMetadata:skip",
-        "top=" +
-          this.isTopLevelActor() +
-          " destroyed=" +
-          this.#isDestroyed +
-          " enabled=" +
-          TranslationsParent.AIFeature.isEnabled
-      );
-      return null;
-    }
-
-    let windowGlobal = null;
-    try {
-      windowGlobal = this.browsingContext?.currentWindowGlobal ?? null;
-      if (
-        !windowGlobal ||
-        windowGlobal.isClosed ||
-        !windowGlobal.isCurrentGlobal ||
-        windowGlobal.isInitialDocument
-      ) {
-        let __flags = "";
-        try {
-          __flags =
-            "noGlobal=" +
-            !windowGlobal +
-            " closed=" +
-            windowGlobal?.isClosed +
-            " current=" +
-            windowGlobal?.isCurrentGlobal +
-            " initial=" +
-            windowGlobal?.isInitialDocument;
-        } catch (e) {}
-        __dbg(
-          this.#getBrowserFromContext(),
-          "parent:requestMetadata:skip",
-          __flags
-        );
-        return null;
-      }
-    } catch (error) {""",
     ),
     (
         """    try {
