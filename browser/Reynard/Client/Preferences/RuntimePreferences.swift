@@ -79,6 +79,14 @@ enum RuntimePreferences {
             "apz.fling_stopped_threshold": 0.01
         ])
         
+        // iOS text-selection loupe. GeckoView ships this only for Android;
+        // enabling it makes AccessibleCaret emit ShowMagnifier/HideMagnifier
+        // with the current drag point so the app can draw a native-style
+        // magnifier above the finger.
+        GeckoRuntime.setDefaultPrefs([
+            "layout.accessiblecaret.magnifier.enabled": true
+        ])
+        
         // Startup / network / animation overhead reductions
         GeckoRuntime.setDefaultPrefs([
             "toolkit.telemetry.enabled": false,

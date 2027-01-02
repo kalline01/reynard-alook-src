@@ -1,5 +1,4 @@
 diff --git a/layout/style/res/accessiblecaret.css b/layout/style/res/accessiblecaret.css
-index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..00152f59a14e94386cb0e91362d6238f9e71df22 100644
 --- a/layout/style/res/accessiblecaret.css
 +++ b/layout/style/res/accessiblecaret.css
 @@ -5,9 +5,13 @@
@@ -11,38 +10,24 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..00152f59a14e94386cb0e91362d6238f
    z-index: 2147483647;
 +  overflow: visible;
 +  --accessiblecaret-color: #0077e0;
-+  --accessiblecaret-knob-size: 16px;
-+  --accessiblecaret-hit-target-size: 28px;
++  --accessiblecaret-knob-size: 11px;
++  --accessiblecaret-hit-width: 34px;
 +  --accessiblecaret-stem-width: 2px;
  }
  
  :host(.none) {
-@@ -18,79 +22,57 @@
-   visibility: hidden;
- }
+@@ -20,77 +24,89 @@
  
-+:host(.hidden-for-native-selection) {
-+  opacity: 0;
-+}
-+
-+:host(.hidden-for-native-selection) > #image,
-+:host(.hidden-for-native-selection) > #text-overlay {
-+  width: 0 !important;
-+  height: 0 !important;
-+  margin: 0 !important;
-+  padding: 0 !important;
-+  opacity: 0;
-+}
-+
  #image,
  #text-overlay {
 -  width: 100%;
 -
-   /* Override this property in moz-custom-content-container to make dummy touch
-    * listener work. */
+-  /* Override this property in moz-custom-content-container to make dummy touch
+-   * listener work. */
++  /* Override this property in moz-custom-content-container to make dummy
++   * touch listener work. */
    pointer-events: auto;
-+}
- 
+-
 -  @media (-moz-platform: android) {
 -    /* border: 0.1px solid red; */ /* Uncomment border to see the touch target. */
 -    padding-left: 59%; /* Enlarge the touch area. ((48-22)/2)px / 22px ~= 59% */
@@ -63,56 +48,101 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..00152f59a14e94386cb0e91362d6238f
 -      margin-left: -12%;
 -    }
 -  }
-+#text-overlay {
-+  width: 100%;
-+  position: relative;
-+  background-image: linear-gradient(
-+    var(--accessiblecaret-color),
-+    var(--accessiblecaret-color)
-+  );
-+  background-repeat: no-repeat;
-+  background-position: center;
-+  background-size: var(--accessiblecaret-stem-width) 100%;
  }
  
++/* The host's height is driven by #text-overlay's inline line-height. Keep it
++ * transparent and non-interactive: the whole visible handle (stem + knob) is
++ * painted and hit-tested by #image below. */
++#text-overlay {
++  width: 100%;
++  background: none;
++  pointer-events: none;
++}
++
++/* #image spans the entire visible handle, not just the knob. Gecko's
++ * AccessibleCaret::Contains(CaretImage) hit-tests this element's layout rect,
++ * so touching anywhere on the vertical stem or the knob starts a drag. */
  #image {
 -  background-position: center top;
 -  background-size: 100%;
 +  position: absolute;
-+  /* Gecko's AccessibleCaret::Contains() hit-tests the layout rect of #image,
-+   * so the touch target (28px) and the visible knob (16px, centered inside
-+   * it) are centered on the caret point with layout offsets. Both selection
-+   * handles hang below the line like the system text selection handles;
-+   * keeping the start ("left") knob below the line also keeps it clear of
-+   * the callout menu the app shows above the selection. */
-+  left: calc(50% - var(--accessiblecaret-hit-target-size) / 2);
-+  top: calc(100% - (var(--accessiblecaret-hit-target-size) - var(--accessiblecaret-knob-size)) / 2);
-+  width: var(--accessiblecaret-hit-target-size) !important;
-+  height: var(--accessiblecaret-hit-target-size) !important;
-+  background-image: radial-gradient(
-+    circle,
-+    var(--accessiblecaret-color) 0 62%,
-+    transparent 63%
-+  );
++  left: calc(50% - var(--accessiblecaret-hit-width) / 2);
++  width: var(--accessiblecaret-hit-width) !important;
    background-repeat: no-repeat;
 -  background-origin: content-box;
--
++  background-color: transparent;
++  top: 0;
++  height: calc(100% + var(--accessiblecaret-knob-size)) !important;
++  background-image:
++    linear-gradient(var(--accessiblecaret-color), var(--accessiblecaret-color)),
++    radial-gradient(
++      circle closest-side at center,
++      var(--accessiblecaret-color) 0%,
++      var(--accessiblecaret-color) 96%,
++      transparent 100%
++    );
++  background-size:
++    var(--accessiblecaret-stem-width) calc(100% - var(--accessiblecaret-knob-size)),
++    var(--accessiblecaret-knob-size) var(--accessiblecaret-knob-size);
++  background-position:
++    center top,
++    center bottom;
++}
+ 
 -  @media (-moz-platform: android) {
 -    padding-bottom: 59%; /* Enlarge the touch area. */
 -  }
--
++/* Start handle: knob sits above the selected line, stem runs down through
++ * the line. Matches the system/Alook grabber geometry. */
++:host(.left) > #image {
++  top: calc(-1 * var(--accessiblecaret-knob-size));
++  height: calc(100% + var(--accessiblecaret-knob-size)) !important;
++  background-image:
++    radial-gradient(
++      circle closest-side at center,
++      var(--accessiblecaret-color) 0%,
++      var(--accessiblecaret-color) 96%,
++      transparent 100%
++    ),
++    linear-gradient(var(--accessiblecaret-color), var(--accessiblecaret-color));
++  background-size:
++    var(--accessiblecaret-knob-size) var(--accessiblecaret-knob-size),
++    var(--accessiblecaret-stem-width) calc(100% - var(--accessiblecaret-knob-size));
++  background-position:
++    center top,
++    center bottom;
++}
+ 
 -  :host(.normal) > & {
 -    background-image: image-set(
 -      url("resource://gre-resources/accessiblecaret-normal@1x.png"),
 -      url("resource://gre-resources/accessiblecaret-normal@1.5x.png") 1.5x,
 -      url("resource://gre-resources/accessiblecaret-normal@2x.png") 2x,
 -      url("resource://gre-resources/accessiblecaret-normal@2.25x.png") 2.25x
--    );
++/* End handle: stem runs through the line and the knob hangs below it. */
++:host(.right) > #image {
++  top: 0;
++  height: calc(100% + var(--accessiblecaret-knob-size)) !important;
++  background-image:
++    linear-gradient(var(--accessiblecaret-color), var(--accessiblecaret-color)),
++    radial-gradient(
++      circle closest-side at center,
++      var(--accessiblecaret-color) 0%,
++      var(--accessiblecaret-color) 96%,
++      transparent 100%
+     );
 -    @media (-moz-platform: android) {
 -      background-image: url("resource://gre-resources/accessiblecaret-normal.svg");
 -    }
 -  }
--
++  background-size:
++    var(--accessiblecaret-stem-width) calc(100% - var(--accessiblecaret-knob-size)),
++    var(--accessiblecaret-knob-size) var(--accessiblecaret-knob-size);
++  background-position:
++    center top,
++    center bottom;
++}
+ 
 -  :host(.left) > & {
 -    background-image: image-set(
 -      url("resource://gre-resources/accessiblecaret-tilt-left@1x.png"),
@@ -136,7 +166,7 @@ index 5ffab8c4e9e15e00f2c2d0317e7806b871df610e..00152f59a14e94386cb0e91362d6238f
 -      background-image: url("resource://gre-resources/accessiblecaret-tilt-right.svg");
 -    }
 -  }
-+  background-position: center;
-+  background-size: var(--accessiblecaret-knob-size)
-+    var(--accessiblecaret-knob-size);
++/* Editing hosts use UIKit's native selection handles. */
++:host(.hidden-for-native-selection) {
++  display: none !important;
  }

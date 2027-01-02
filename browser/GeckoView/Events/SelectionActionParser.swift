@@ -40,6 +40,15 @@ func parsePageSelectionState(_ message: [String: Any?]?) -> PageSelectionState? 
     )
 }
 
+func parseMagnifierPoint(_ value: Any?) -> CGPoint? {
+    guard let point = value as? [String: Any],
+          let x = PayloadValue.cgFloat(point["x"]),
+          let y = PayloadValue.cgFloat(point["y"]) else {
+        return nil
+    }
+    return CGPoint(x: x, y: y)
+}
+
 private func parseClientRect(_ value: Any?) -> CGRect? {
     guard let rect = value as? [String: Any] else {
         return nil

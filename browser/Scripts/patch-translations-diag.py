@@ -1299,4 +1299,244 @@ patch(
     )],
 )
 print("patched native tap feedback OK")
+# 10) AccessibleCaret magnifier coordinates. Gecko's mozcaretstatechanged
+# event already carries the touch point in root-frame (document layout) CSS
+# pixels, which toTopLevelWidgetRect converts to widget device pixels. Avoid
+# the stock _getBetterMagnifierPoint(), whose getClientRects() values are in
+# viewport space and drift when the page is scrolled.
+patch(
+    root / "actors/SelectionActionDelegateChild.sys.mjs",
+    [(
+        """  _getDefaultMagnifierPoint(aEvent) {
+    const win = aEvent.target.documentGlobal || aEvent.target;
+    const rect = win.windowUtils.toScreenRect(
+      aEvent.clientX,
+      aEvent.clientY - this._accessiblecaretHeight,
+      0,
+      0
+    );
+    return { x: rect.left, y: rect.top };
+  }""",
+        """  _getDefaultMagnifierPoint(aEvent) {
+    const win = aEvent.target.documentGlobal || aEvent.target;
+    const rect = win.windowUtils.toTopLevelWidgetRect(
+      aEvent.clientX,
+      aEvent.clientY,
+      1,
+      1
+    );
+    return { x: rect.left, y: rect.top };
+  }""",
+    ), (
+        """      const screenPoint = this._getBetterMagnifierPoint(aEvent);""",
+        """      const screenPoint = this._getDefaultMagnifierPoint(aEvent);""",
+    )],
+)
+print("patched selection magnifier coordinates OK")
 
+# 11) Keep the page-level handle drag fallback in sync with the app loupe:
+# when Gecko's own caret press is not consumed and the page touch handler drags
+# the DOM selection, still report the finger position so the magnifier shows
+# and hides with the drag.
+patch(
+    root / "actors/SelectionActionDelegateChild.sys.mjs",
+    [(
+        """        drag = {
+          kind,
+          touchId: t.identifier,
+          fixedNode:
+            kind === "start"
+              ? info.range.endContainer
+              : info.range.startContainer,
+          fixedOffset:
+            kind === "start"
+              ? info.range.endOffset
+              : info.range.startOffset,
+        };
+        try {
+          ev.preventDefault();""",
+        """        drag = {
+          kind,
+          touchId: t.identifier,
+          fixedNode:
+            kind === "start"
+              ? info.range.endContainer
+              : info.range.startContainer,
+          fixedOffset:
+            kind === "start"
+              ? info.range.endOffset
+              : info.range.startOffset,
+        };
+        try {
+          const magRect = win.windowUtils.toTopLevelWidgetRect(
+            t.clientX + win.scrollX,
+            t.clientY + win.scrollY,
+            1,
+            1
+          );
+          this.sendAsyncMessage("GeckoView:ShowMagnifier", {
+            screenPoint: { x: magRect.left, y: magRect.top },
+          });
+        } catch (e) {}
+        try {
+          ev.preventDefault();""",
+    ), (
+        """        if (!touch) {
+          return;
+        }
+        ev.preventDefault();""",
+        """        if (!touch) {
+          return;
+        }
+        try {
+          const magRect = win.windowUtils.toTopLevelWidgetRect(
+            touch.clientX + win.scrollX,
+            touch.clientY + win.scrollY,
+            1,
+            1
+          );
+          this.sendAsyncMessage("GeckoView:ShowMagnifier", {
+            screenPoint: { x: magRect.left, y: magRect.top },
+          });
+        } catch (e) {}
+        ev.preventDefault();""",
+    ), (
+        """    const onEnd = () => {
+      drag = null;
+    };""",
+        """    const onEnd = () => {
+      if (drag) {
+        try {
+          this.sendAsyncMessage("GeckoView:HideMagnifier");
+        } catch (e) {}
+      }
+      drag = null;
+    };""",
+    )],
+)
+print("patched page fallback magnifier forwarding OK")
+
+# 12) iOS text selection handle geometry. The stock patch made #text-overlay
+# the stem hit target and #image only a 28px knob box, so touching the vertical
+# stem did not count as a press on CaretImage and could not start a drag.
+# Mirror the system/Alook handles (start knob above the line, end knob below)
+# and paint the entire stem + knob inside #image so the whole visible handle is
+# Gecko's CaretImage hit rect.
+reynard_accessiblecaret_css = r"""/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:host {
+  /* Add transition effect to make caret size changing smoother. */
+  transition-property: width, height, margin-left;
+  position: absolute;
+  z-index: 2147483647;
+  overflow: visible;
+  --accessiblecaret-color: #0077e0;
+  --accessiblecaret-knob-size: 11px;
+  --accessiblecaret-hit-width: 34px;
+  --accessiblecaret-stem-width: 2px;
+}
+
+:host(.none) {
+  display: none;
+}
+
+:host(.hidden) {
+  visibility: hidden;
+}
+
+#image,
+#text-overlay {
+  /* Override this property in moz-custom-content-container to make dummy
+   * touch listener work. */
+  pointer-events: auto;
+}
+
+/* The host's height is driven by #text-overlay's inline line-height. Keep it
+ * transparent and non-interactive: the whole visible handle (stem + knob) is
+ * painted and hit-tested by #image below. */
+#text-overlay {
+  width: 100%;
+  background: none;
+  pointer-events: none;
+}
+
+/* #image spans the entire visible handle, not just the knob. Gecko's
+ * AccessibleCaret::Contains(CaretImage) hit-tests this element's layout rect,
+ * so touching anywhere on the vertical stem or the knob starts a drag. */
+#image {
+  position: absolute;
+  left: calc(50% - var(--accessiblecaret-hit-width) / 2);
+  width: var(--accessiblecaret-hit-width) !important;
+  background-repeat: no-repeat;
+  background-color: transparent;
+  top: 0;
+  height: calc(100% + var(--accessiblecaret-knob-size)) !important;
+  background-image:
+    linear-gradient(var(--accessiblecaret-color), var(--accessiblecaret-color)),
+    radial-gradient(
+      circle closest-side at center,
+      var(--accessiblecaret-color) 0%,
+      var(--accessiblecaret-color) 96%,
+      transparent 100%
+    );
+  background-size:
+    var(--accessiblecaret-stem-width) calc(100% - var(--accessiblecaret-knob-size)),
+    var(--accessiblecaret-knob-size) var(--accessiblecaret-knob-size);
+  background-position:
+    center top,
+    center bottom;
+}
+
+/* Start handle: knob sits above the selected line, stem runs down through
+ * the line. Matches the system/Alook grabber geometry. */
+:host(.left) > #image {
+  top: calc(-1 * var(--accessiblecaret-knob-size));
+  height: calc(100% + var(--accessiblecaret-knob-size)) !important;
+  background-image:
+    radial-gradient(
+      circle closest-side at center,
+      var(--accessiblecaret-color) 0%,
+      var(--accessiblecaret-color) 96%,
+      transparent 100%
+    ),
+    linear-gradient(var(--accessiblecaret-color), var(--accessiblecaret-color));
+  background-size:
+    var(--accessiblecaret-knob-size) var(--accessiblecaret-knob-size),
+    var(--accessiblecaret-stem-width) calc(100% - var(--accessiblecaret-knob-size));
+  background-position:
+    center top,
+    center bottom;
+}
+
+/* End handle: stem runs through the line and the knob hangs below it. */
+:host(.right) > #image {
+  top: 0;
+  height: calc(100% + var(--accessiblecaret-knob-size)) !important;
+  background-image:
+    linear-gradient(var(--accessiblecaret-color), var(--accessiblecaret-color)),
+    radial-gradient(
+      circle closest-side at center,
+      var(--accessiblecaret-color) 0%,
+      var(--accessiblecaret-color) 96%,
+      transparent 100%
+    );
+  background-size:
+    var(--accessiblecaret-stem-width) calc(100% - var(--accessiblecaret-knob-size)),
+    var(--accessiblecaret-knob-size) var(--accessiblecaret-knob-size);
+  background-position:
+    center top,
+    center bottom;
+}
+
+/* Editing hosts use UIKit's native selection handles. */
+:host(.hidden-for-native-selection) {
+  display: none !important;
+}
+"""
+caret_css_path = root / "chrome/toolkit/res/accessiblecaret.css"
+if not caret_css_path.exists():
+    raise SystemExit("accessiblecaret.css not found in Gecko framework")
+caret_css_path.write_text(reynard_accessiblecaret_css)
+print("patched accessible caret handle geometry and full-handle hit target OK")

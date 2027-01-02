@@ -14,6 +14,12 @@ public protocol SelectionActionDelegate: AnyObject {
     func onShowSelectionAction(session: GeckoSession, request: SelectionActionRequest)
     @MainActor
     func onHideSelectionAction(session: GeckoSession)
+    @MainActor
+    func onHideSelectionAction(session: GeckoSession, reason: String?)
+    @MainActor
+    func onShowMagnifier(session: GeckoSession, point: CGPoint)
+    @MainActor
+    func onHideMagnifier(session: GeckoSession)
 }
 
 public extension SelectionActionDelegate {
@@ -22,6 +28,14 @@ public extension SelectionActionDelegate {
     
     @MainActor
     func onHideSelectionAction(session: GeckoSession) {}
+    @MainActor
+    func onHideSelectionAction(session: GeckoSession, reason: String?) {
+        onHideSelectionAction(session: session)
+    }
+    @MainActor
+    func onShowMagnifier(session: GeckoSession, point: CGPoint) {}
+    @MainActor
+    func onHideMagnifier(session: GeckoSession) {}
 }
 
 // MARK: - Selection Action Events
@@ -30,6 +44,8 @@ private enum SelectionActionEvent: String, CaseIterable {
     case show = "GeckoView:ShowSelectionAction"
     case hide = "GeckoView:HideSelectionAction"
     case pageSelectionState = "GeckoView:PageSelectionState"
+    case showMagnifier = "GeckoView:ShowMagnifier"
+    case hideMagnifier = "GeckoView:HideMagnifier"
 }
 
 // MARK: - Selection Action Handler
@@ -54,7 +70,18 @@ func newSelectionActionHandler(_ session: GeckoSession) -> GeckoSessionHandler {
             delegate?.onShowSelectionAction(session: session, request: request)
             
         case .hide:
-            delegate?.onHideSelectionAction(session: session)
+            delegate?.onHideSelectionAction(
+                session: session,
+                reason: message?["reason"] as? String
+            )
+            
+        case .showMagnifier:
+            if let point = parseMagnifierPoint(message?["screenPoint"] ?? nil) {
+                delegate?.onShowMagnifier(session: session, point: point)
+            }
+            
+        case .hideMagnifier:
+            delegate?.onHideMagnifier(session: session)
             
         case .pageSelectionState:
             if let state = parsePageSelectionState(message) {
